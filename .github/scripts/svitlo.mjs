@@ -35,10 +35,11 @@ async function getApi() {
 
 /* стан секції → група: on (світло від міста), off (батареї / вимкнено), unk (немає даних) */
 function group(s) {
-  if (s.state === 'grid' || s.inverters.some(i => i.power)) return 'on';
+  /* як у бота OkLand (sections_on): світло є, коли секція в стані grid або charging (батареї заряджаються від мережі) */
+  if (s.state === 'grid' || s.state === 'charging') return 'on';
   if (s.state === 'battery' || s.state === 'off') return 'off';
-  if (s.state !== 'no_data' && s.inverters.length && s.inverters.every(i => i.state === 'battery' || i.state === 'off')) return 'off';
-  return 'unk';
+  if (s.state === 'no_data' || !s.inverters.length) return 'unk';
+  return s.inverters.some(i => i.power) ? 'on' : 'unk';
 }
 const ts = v => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : null; };
 

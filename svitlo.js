@@ -35,11 +35,12 @@ let status = cache.get('status'), hist = cache.get('history'), range = 1, tick =
 
 /* відповідь OkLand → той самий формат, що й status.json зі збирача (.github/scripts/svitlo.mjs) */
 const tsOf = v => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : null; };
-function groupOf(x) {
-  if (x.state === 'grid' || x.inverters.some(i => i.power)) return 'on';
-  if (x.state === 'battery' || x.state === 'off') return 'off';
-  if (x.state !== 'no_data' && x.inverters.length && x.inverters.every(i => i.state === 'battery' || i.state === 'off')) return 'off';
-  return 'unk';
+function groupOf(s) {
+  /* як у бота OkLand (sections_on): світло є, коли секція в стані grid або charging (батареї заряджаються від мережі) */
+  if (s.state === 'grid' || s.state === 'charging') return 'on';
+  if (s.state === 'battery' || s.state === 'off') return 'off';
+  if (s.state === 'no_data' || !s.inverters.length) return 'unk';
+  return s.inverters.some(i => i.power) ? 'on' : 'unk';
 }
 function fromLive(j) {
   const invB = new Map(((j.inverters || {}).buildings || []).map(b => [b.building, b])), out = [];

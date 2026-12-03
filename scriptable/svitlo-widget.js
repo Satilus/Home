@@ -13,7 +13,7 @@ const T = { on: 'Світло є', battery: 'Світла немає', off: 'Ж�
 const SYM = { on: 'lightbulb.fill', battery: 'battery.75', off: 'lightbulb.slash.fill', unk: 'questionmark.circle' };
 
 async function json(url) { const r = new Request(url); r.timeoutInterval = 15; r.headers = { Accept: 'application/json' }; return r.loadJSON(); }
-const kindOf = (state, power) => power || state === 'grid' ? 'on' : state === 'battery' ? 'battery' : state === 'off' ? 'off' : 'unk';
+const kindOf = (state, power) => state === 'grid' || state === 'charging' ? 'on' : state === 'battery' ? 'battery' : state === 'off' ? 'off' : power ? 'on' : 'unk';
 
 async function getSection() {
   const fm = FileManager.local(), cachePath = fm.joinPath(fm.cacheDirectory(), 'svitlo-last.json');

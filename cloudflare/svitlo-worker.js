@@ -58,10 +58,11 @@ async function liveStatus(ctx, cors) {
 /* ---------- стан секцій (той самий формат, що й у svitlo.js / .github/scripts/svitlo.mjs) ---------- */
 const ts = v => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : null; };
 function group(s) {
-  if (s.state === 'grid' || s.inverters.some(i => i.power)) return 'on';
+  /* як у бота OkLand (sections_on): світло є, коли секція в стані grid або charging (батареї заряджаються від мережі) */
+  if (s.state === 'grid' || s.state === 'charging') return 'on';
   if (s.state === 'battery' || s.state === 'off') return 'off';
-  if (s.state !== 'no_data' && s.inverters.length && s.inverters.every(i => i.state === 'battery' || i.state === 'off')) return 'off';
-  return 'unk';
+  if (s.state === 'no_data' || !s.inverters.length) return 'unk';
+  return s.inverters.some(i => i.power) ? 'on' : 'unk';
 }
 export function normalize(j) {
   const invB = new Map(((j.inverters || {}).buildings || []).map(b => [b.building, b])), out = [];
@@ -86,7 +87,8 @@ export async function tick(env, now = Date.now()) {
   try { const r = await getApi(); if (!r.ok) return { error: r.status }; j = await r.json(); } catch (e) { return { error: String(e) }; }
   if (!j || !j.success || !Array.isArray(j.buildings)) return { error: 'bad' };
   const secs = normalize(j);
-  const st = (await env.SV.get('state', { type: 'json' })) || {};
+  let st = (await env.SV.get('state', { type: 'json' })) || {};
+  if (st.v !== 2) st = { v: 2 };   // v2: стан секції як у бота (grid/charging = світло є)
   st.events ||= {}; st.last ||= {}; st.lastOff ||= {};
   let dirty = false; const changed = [];
   for (const s of secs) {
