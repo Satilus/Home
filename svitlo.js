@@ -32,6 +32,7 @@ const dur = ms => { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.floor
 const hrs = ms => { const h = ms / 36e5; return h < 10 ? h.toFixed(1).replace('.', ',') : String(Math.round(h)); };
 
 let status = cache.get('status'), hist = cache.get('history'), range = 1, tick = null;
+let dday = 'today';
 let tab = (() => { try { return sessionStorage.getItem('svitlo.tab') || 'now'; } catch (e) { return 'now'; } })(), dtekData = cache.get('dtek');
 
 /* відповідь OkLand → той самий формат, що й status.json зі збирача (.github/scripts/svitlo.mjs) */
@@ -242,16 +243,29 @@ function renderDtek() {
   else if (next) head = `<div class="dnext">Наступне відключення о ${hm(next.s)}</div><div class="sub muted">${dayStart(next.s) !== dayStart(now) ? 'завтра · ' : ''}через ${dur(next.s - now)} · до ${hm(next.e)}</div>`;
   else head = `<div class="dnext" style="color:var(--on)">Відключень за графіком не заплановано</div><div class="sub muted">${td ? esc(DST[td.status] || '') : ''}</div>`;
   let h = `<div class="box"><div class="dhead"><div class="qbadge">${esc(d.group)}<small>ЧЕРГА</small></div><div><b>${esc(d.address || '')}</b><div class="sub muted" style="font-size:12px">${esc(d.source || 'YASNO / ДТЕК')}</div></div></div>${head}</div>`;
-  for (const x of days) {
-    const d0 = dayStartOf(x.day), sl = (x.day.slots || []).filter(z => z.type === 'Definite');
-    h += `<h2 class="sec">${x.label}${d0 != null ? ' · ' + new Date(d0).getDate() + '.' + pad(new Date(d0).getMonth() + 1) : ''}</h2><div class="box">
-      <div class="sub muted" style="font-size:13px;margin-bottom:10px">${esc(DST[x.day.status] || x.day.status || '')}</div>`;
-    if (sl.length) {
-      h += `<div class="tl"><div class="d">${x.label}</div><div class="track" style="background:color-mix(in srgb,var(--on) 30%,var(--fill))">${sl.map(z => `<i style="left:${z.start / 1440 * 100}%;width:${(z.end - z.start) / 1440 * 100}%;background:var(--off)"></i>`).join('')}${x.k === 'today' && d0 != null ? `<span class="nowln" style="left:${Math.min(100, (now - d0) / 864e5 * 100)}%"></span>` : ''}</div><div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>`;
-      h += `<div class="slots">${sl.map(z => { const a = d0 + z.start * 60e3, b = d0 + z.end * 60e3; return `<span class="slot${b <= now ? ' past' : a <= now && now < b ? ' cur' : ''}">${mm(z.start)}–${mm(z.end)}</span>`; }).join('')}</div>`;
-      const tot = sl.reduce((a, z) => a + z.end - z.start, 0);
-      h += `<div class="sub muted" style="font-size:12px;margin-top:10px">Без світла за графіком: ${hrs(tot * 60e3)} год</div>`;
-    } else if (x.day.status !== 'WaitingForSchedule') h += '<div class="sub" style="color:var(--on);font-weight:600">Відключень не заплановано</div>';
+  /* погодинна таблиця на вибрану добу (як у ДТЕК): дві колонки 00–12 і 12–24, половинки годин */
+  if (days.length) {
+    if (!days.some(x => x.k === dday)) dday = days[0].k;
+    h += `<div class="seg dtabs" role="tablist" aria-label="День">${days.map(x => { const d0 = dayStartOf(x.day); return `<button data-dday="${x.k}" aria-pressed="${x.k === dday}">${x.k === 'today' ? 'на сьогодні' : 'на завтра'}${d0 != null ? ' · ' + new Date(d0).getDate() + '.' + pad(new Date(d0).getMonth() + 1) : ''}</button>`; }).join('')}</div>`;
+    const x = days.find(y => y.k === dday), d0 = dayStartOf(x.day), sl = (x.day.slots || []).filter(z => z.type === 'Definite');
+    h += `<div class="box"><div class="sub muted" style="font-size:13px;margin-bottom:10px">${esc(DST[x.day.status] || x.day.status || '')}</div>`;
+    if (sl.length || x.day.status !== 'WaitingForSchedule') {
+      const cov = (a0, a1) => sl.some(z => z.start < a1 && z.end > a0);
+      const nowMin = x.k === 'today' && d0 != null ? Math.floor((now - d0) / 60e3) : -1;
+      const cell = hr => {
+        const f = cov(hr * 60, hr * 60 + 30), l = cov(hr * 60 + 30, hr * 60 + 60);
+        const st = f && l ? 'full' : f ? 'first' : l ? 'second' : '';
+        const cur = nowMin >= hr * 60 && nowMin < hr * 60 + 60;
+        const lbl = `${pad(hr)}–${pad(hr + 1)}`;
+        return `<div class="hr${cur ? ' cur' : ''}" role="row" aria-label="${lbl}: ${st === 'full' ? 'відключення' : st === 'first' ? 'відключення першу половину години' : st === 'second' ? 'відключення другу половину години' : 'світло є'}"><span class="ht">${lbl}</span><span class="hc ${st}">${st ? svg('<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/><path d="M3 3l18 18"/>') : ''}</span></div>`;
+      };
+      h += `<div class="hgrid"><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i)).join('')}</div><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i + 12)).join('')}</div></div>`;
+      h += `<div class="legend"><span style="--c:var(--off)">відключення</span><span style="--c:var(--fill)">світло є</span><span class="lhalf">половина години</span></div>`;
+      if (sl.length) {
+        h += `<div class="slots">${sl.map(z => { const a1 = d0 + z.start * 60e3, b1 = d0 + z.end * 60e3; return `<span class="slot${b1 <= now ? ' past' : a1 <= now && now < b1 ? ' cur' : ''}">${mm(z.start)}–${mm(z.end)}</span>`; }).join('')}</div>`;
+        h += `<div class="sub muted" style="font-size:12px;margin-top:10px">Без світла за графіком: ${hrs(sl.reduce((t, z) => t + z.end - z.start, 0) * 60e3)} год</div>`;
+      } else h += '<div class="sub" style="color:var(--on);font-weight:600;margin-top:10px">Відключень не заплановано</div>';
+    } else h += '<div class="muted">ДТЕК ще не опублікував графік на цей день. Зазвичай він з\'являється ввечері.</div>';
     h += '</div>';
   }
   if (!days.length) h += '<div class="box muted">Графік на найближчі дні ще не опубліковано.</div>';
@@ -309,6 +323,7 @@ async function paintPush() {
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }
 
 document.addEventListener('click', async e => {
+  const dd = e.target.closest('[data-dday]'); if (dd) { dday = dd.dataset.dday; window.TyuSound && TyuSound.play('tick'); renderDtek(); return; }
   const tb = e.target.closest('#tabs [data-tab]'); if (tb) { tab = tb.dataset.tab; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); clearInterval(tick); render(); if (tab === 'dtek') loadDtek(); return; }
   const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
   const sc = e.target.closest('[data-sec]'); if (sc) { setCfg({ sec: Number(sc.dataset.sec) }); syncSub(true); window.TyuSound && TyuSound.play('click'); render(); toast('Стежу за цією секцією'); scrollTo({ top: 0, behavior: 'smooth' }); return; }
