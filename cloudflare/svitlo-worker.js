@@ -20,6 +20,8 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     const path = new URL(req.url).pathname;
     try {
+      /* страховка: якщо щохвилинна перевірка давно не запускалась, запустити її зараз, у фоні */
+      if (req.method === 'GET' && env.SV && (path === '/status' || path === '/history')) ctx.waitUntil((async () => { const st = await env.SV.get('state', { type: 'json' }); if (!st || !st.checked || Date.now() - st.checked > 3 * 60e3) await tick(env); })().catch(() => {}));
       if (req.method === 'GET' && (path === '/' || path === '/status')) return await liveStatus(ctx, cors);
       if (req.method === 'GET' && path === '/history') {
         const st = env.SV ? await env.SV.get('state', { type: 'json' }) : null;
@@ -102,7 +104,7 @@ export async function tick(env, now = Date.now()) {
       if (prev !== s.group) { st.last[k] = s.group; dirty = true; }
     }
   }
-  if (dirty || !st.checked || now - st.checked > 15 * 60e3) { st.checked = now; await env.SV.put('state', JSON.stringify(st)); }
+  if (dirty || !st.checked || now - st.checked > 2 * 60e3) { st.checked = now; await env.SV.put('state', JSON.stringify(st)); }
 
   const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
   if (!P.subs.length) return { changed: changed.length, sent: 0 };
