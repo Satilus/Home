@@ -3,6 +3,7 @@
    Пуші й щохвилинну історію веде той самий посередник (Cron), старішу історію — GitHub Actions у гілці svitlo-data.
    Якщо посередник недоступний — показуємо status.json з svitlo-data. Налаштування — lists.svitlo (синхронізується). */
 'use strict';
+const SC = window.SvitloCore;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
 const DATA = 'https://raw.githubusercontent.com/Satilus/Home/svitlo-data/';
@@ -66,19 +67,9 @@ function fromLive(j) {
 async function load(force) {
   const btn = $('#refresh'); btn.classList.add('spin');
   const q = '?t=' + Math.floor(Date.now() / (force ? 1 : 60e3));
-  /* історія — з GitHub (для графіка), паралельно з живим станом */
-  const hGit = fetch(DATA + 'history.json' + q, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
-  const hLive = LIVE ? fetch(LIVE + '/history?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null);
-  /* історія з обох джерел: GitHub (старіша) + посередник (щохвилинна) */
-  const hp = Promise.all([hGit, hLive]).then(([g, l]) => {
-    if (!g && !l) return null;
-    const out = { events: {} }, ids = new Set([...Object.keys((g && g.events) || {}), ...Object.keys((l && l.events) || {})]);
-    for (const id of ids) {
-      const all = [...(((g && g.events) || {})[id] || []), ...(((l && l.events) || {})[id] || [])].map(e => [e[0], grpOf(e[1], e[2]), e[2]]).sort((a, b) => a[0] - b[0]);
-      out.events[id] = all.filter((e, i) => i === 0 || e[1] !== all[i - 1][1] || e[2] !== all[i - 1][2]);
-    }
-    return out;
-  });
+  /* історія — лише з посередника: він пише її щохвилини й позначає пропуски ('unk').
+     Дані старого збирача на GitHub більше не використовуються: він запускався епізодично, без позначок пропусків. */
+  const hp = LIVE ? fetch(LIVE + '/history?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(l => l && l.success ? { events: l.events || {} } : null).catch(() => null) : Promise.resolve(null);
   let ok = false;
   if (LIVE) {
     try {
@@ -105,7 +96,7 @@ async function load(force) {
 
 /* події секції з історії + поточний живий стан, якщо історія ще не встигла його записати */
 function eventsOf(sec) {
-  const ev = (((hist && hist.events) || {})[sec] || []).slice();
+  const ev = SC.clean(((hist && hist.events) || {})[sec] || []);
   const cur = status && (status.sections || []).find(x => x.id === Number(sec));
   const last = ev[ev.length - 1];
   if (cur && (!last || last[1] !== cur.group || last[2] !== cur.state)) {
@@ -115,25 +106,9 @@ function eventsOf(sec) {
   }
   return ev;
 }
-/* коли почався поточний період «світло є» / «світла немає» (зміна grid↔charging його не перериває).
-   exact = false, якщо період почався ще до початку записів — тоді це «щонайменше з». */
-function runStart(sec) {
-  const ev = eventsOf(sec), cur = status && (status.sections || []).find(x => x.id === Number(sec));
-  if (!ev.length || !cur) return null;
-  let i = ev.length - 1; const g = ev[i][1];
-  while (i > 0 && ev[i - 1][1] === g) i--;
-  return { t: ev[i][0], exact: i > 0 };
-}
-/* відрізки стану секції за [from, to): з подій history.events[sec] = [[t, group, state], ...] */
-function segments(sec, from, to) {
-  const ev = eventsOf(sec), out = [];
-  for (let i = 0; i < ev.length; i++) {
-    const a = ev[i][0], b = i + 1 < ev.length ? ev[i + 1][0] : Math.min(Date.now(), to);
-    const s = Math.max(a, from), e = Math.min(b, to);
-    if (e > s) out.push({ s, e, k: kind(ev[i][1], ev[i][2]) });
-  }
-  return out;
-}
+/* поточний період «світло є / немає» (ядро svitlo-core.js); exact = false — «щонайменше з» */
+function runStart(sec) { const p = SC.current(eventsOf(sec)); return p ? { t: p.s, exact: p.exact } : null; }
+function segments(sec, from, to) { return SC.segments(eventsOf(sec), from, to); }
 
 const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? 'щойно' : m < 60 ? m + ' хв тому' : dur(Date.now() - t) + ' тому'; };
 const updText = () => status && status.fetched ? `${status.live ? 'Оновлено наживо з OkLand' : 'Остання перевірка'}: ${when(status.fetched)} · ${ago(status.fetched)}` : 'Ще не перевірялося';
@@ -168,14 +143,10 @@ function render() {
 
   /* статистика й графік */
   const now = Date.now(), from = dayStart(now) - (range - 1) * 864e5;
-  const seg = segments(s.id, from, now), offMs = seg.filter(x => x.k !== 'on' && x.k !== 'unk').reduce((a, x) => a + x.e - x.s, 0);
-  const known = seg.filter(x => x.k !== 'unk').reduce((a, x) => a + x.e - x.s, 0);
-  const outs = [], ev = eventsOf(s.id);
-  for (let i = 0; i < ev.length; i++) if (ev[i][1] === 'off' && (i === 0 || ev[i - 1][1] !== 'off')) { let j = i + 1; while (j < ev.length && ev[j][1] === 'off') j++; const e = j < ev.length ? ev[j][0] : now; if (e > from) outs.push({ s: ev[i][0], e }); }
-  const longest = outs.reduce((a, o) => Math.max(a, o.e - Math.max(o.s, from)), 0);
+  const ev = eventsOf(s.id), stt = SC.stats(ev, from, now), offMs = stt.offMs, longest = stt.longest;
   h += `<h2 class="sec">Статистика</h2><div class="box">
     <div class="seg" role="group" aria-label="Період">${[[1, 'Сьогодні'], [7, '7 днів'], [30, '30 днів']].map(([v, t]) => `<button data-range="${v}" aria-pressed="${range === v}">${t}</button>`).join('')}</div>
-    <div class="kpis"><div class="kpi"><b>${hrs(offMs)}</b><small>год без світла</small></div><div class="kpi"><b>${outs.length}</b><small>відключень</small></div><div class="kpi"><b>${known ? Math.round(100 - offMs / known * 100) + '%' : '—'}</b><small>часу зі світлом</small></div></div>
+    <div class="kpis"><div class="kpi"><b>${hrs(offMs)}</b><small>год без світла</small></div><div class="kpi"><b>${stt.count}</b><small>відключень</small></div><div class="kpi"><b>${stt.share == null ? '—' : Math.round(stt.share * 100) + '%'}</b><small>часу зі світлом</small></div></div>
     ${longest ? `<div class="sub muted" style="font-size:13px;margin:-4px 0 12px">Найдовше без світла: ${dur(longest)}</div>` : ''}
     <div class="tl">${Array.from({ length: Math.min(range, 7) }, (_, n) => {
       const d0 = dayStart(now) - n * 864e5, d1 = d0 + 864e5;
@@ -185,8 +156,9 @@ function render() {
   </div>`;
 
   /* останні події */
-  const recent = ev.map((e, i) => ({ t: e[0], k: kind(e[1], e[2]), d: (i + 1 < ev.length ? ev[i + 1][0] : now) - e[0], cur: i === ev.length - 1 })).filter((e, i, a) => i === 0 || e.k !== a[i - 1].k).reverse().slice(0, 12);
-  if (recent.length) h += `<h2 class="sec">Останні зміни</h2><div class="box">${recent.map(e => `<div class="ev"><time>${when(e.t)}</time><span class="t"><span class="dot" style="--c:${G[e.k].c}"></span>${e.k === 'on' ? 'Світло з\'явилося' : e.k === 'battery' ? 'Світло зникло' : e.k === 'off' ? 'Живлення зникло' : 'Немає даних'}</span><small>${e.cur ? 'триває' : dur(e.d)}</small></div>`).join('')}</div>`;
+  const recent = SC.periods(ev, now).reverse().slice(0, 12);
+  if (recent.length) h += `<h2 class="sec">Останні зміни</h2><div class="box">${recent.map(p => `<div class="ev"><time>${when(p.s)}</time><span class="t"><span class="dot" style="--c:${G[p.kind].c}"></span>${p.kind === 'on' ? 'Світло з\'явилося' : p.kind === 'battery' ? 'Світло зникло' : p.kind === 'off' ? 'Живлення зникло' : 'Немає даних'}</span><small>${p.kind === 'unk' ? (p.e == null ? 'зараз' : dur(p.e - p.s)) : (p.e == null ? 'триває' : '') + (p.e == null ? '' : (p.exact ? '' : '≥ ') + dur(p.e - p.s))}</small></div>`).join('')}</div>
+    <p class="note" style="margin-top:-4px">Тривалість — від зміни «світло є ↔ немає» до наступної такої зміни. «≥» — точний початок невідомий (до початку записів або після перерви в даних).</p>`;
 
   /* усі секції */
   const blds = [...new Set(secs.map(x => x.building))];

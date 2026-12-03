@@ -1,0 +1,77 @@
+// Тести ядра історії «Тю і де світло?» (svitlo-core.js) і щохвилинної перевірки Worker.
+// Відтворюють випадки, через які тривалість відключень показувалась неправильно (03.12.2026).
+// Запуск: node .github/tests/svitlo-core.test.mjs
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+const require = createRequire(import.meta.url);
+const SC = require('../../svitlo-core.js');
+const T = Date.parse('2026-12-03T00:00:00+02:00'), H = 36e5, M = 6e4;
+const at = (h, m = 0) => T + h * H + m * M;
+let n = 0; const test = (name, fn) => { fn(); n++; console.log('✓', name); };
+
+test('grid↔charging не перериває «світло є»: 14:00–16:38 = 2 год 38 хв', () => {
+  const ev = [[at(13, 13), 'off', 'battery'], [at(14, 0), 'on', 'charging'], [at(14, 18), 'on', 'grid'], [at(14, 50), 'on', 'charging'], [at(14, 52), 'on', 'grid'], [at(16, 10), 'on', 'charging'], [at(16, 38), 'off', 'battery']];
+  const p = SC.periods(ev, at(17));
+  assert.equal(p.length, 3);
+  assert.equal(p[1].g, 'on'); assert.equal(p[1].e - p[1].s, 2 * H + 38 * M);
+  assert.equal(p[2].e, null); assert.equal(p[2].exact, true);
+  assert.equal(p[0].exact, false, 'перший період — «щонайменше»');
+});
+
+test('battery→off у межах відключення — одне відключення, позначене «живлення зникло»', () => {
+  const p = SC.periods([[at(8), 'off', 'battery'], [at(10), 'off', 'off'], [at(11), 'on', 'grid']], at(12));
+  assert.equal(p.length, 2); assert.equal(p[0].kind, 'off'); assert.equal(p[0].e - p[0].s, 3 * H);
+});
+
+test('пропуск у даних не розтягує відключення', () => {
+  const ev = [[at(7, 49), 'off', 'battery'], [at(11, 1), 'unk', 'gap'], [at(13, 13), 'off', 'battery'], [at(14), 'on', 'grid']];
+  const p = SC.periods(ev, at(15));
+  assert.deepEqual(p.map(x => x.g), ['off', 'unk', 'off', 'on']);
+  assert.equal(p[0].e - p[0].s, 3 * H + 12 * M);
+  assert.equal(p[2].exact, false, 'після пропуску — «щонайменше»');
+  const st = SC.stats(ev, T, at(15));
+  assert.equal(st.offMs, 3 * H + 12 * M + 47 * M); assert.equal(st.count, 2);
+});
+
+test('старі записи з неправильною групою виправляються за станом', () => {
+  const p = SC.periods([[at(7), 'off', 'battery'], [at(13), 'on', 'battery'], [at(14), 'on', 'charging']], at(15));
+  assert.deepEqual(p.map(x => [x.g, x.e && (x.e - x.s) / H]), [['off', 7], ['on', null]]);
+});
+
+test('події з майбутнього, нечислові й невпорядковані відкидаються/сортуються', () => {
+  const c = SC.clean([[at(10), 'on', 'grid'], ['x', 'off', 'battery'], [at(9), 'off', 'battery'], [at(30), 'off', 'battery']], at(12));
+  assert.deepEqual(c.map(e => e[0]), [at(9), at(10)]);
+});
+
+test('статистика за сьогодні обрізає відключення, що почалось учора', () => {
+  const st = SC.stats([[at(-2), 'off', 'battery'], [at(3), 'on', 'grid']], T, at(6));
+  assert.equal(st.offMs, 3 * H); assert.equal(st.count, 1); assert.equal(Math.round(st.share * 100), 50);
+});
+
+/* ---- Worker: щохвилинна перевірка позначає перерву 'unk' і не скидає історію ---- */
+const W = await import('../../cloudflare/svitlo-worker.js');
+const kv = new Map();
+const env = { SV: { get: async (k, o) => kv.has(k) ? (o && o.type === 'json' ? JSON.parse(kv.get(k)) : kv.get(k)) : null, put: async (k, v) => kv.set(k, v) } };
+let api;
+globalThis.fetch = async () => new Response(JSON.stringify(api));
+const mk = (state, since) => ({ success: true, buildings: [{ building: 'id:2', name: 'Будинок 56', sections: [{ id: 2, name: 'Секція 3', state }] }], inverters: { buildings: [{ building: 'id:2', sections: [{ id: 2, inverters: [{ name: 'Інвертор 3.3', state, has_power: state !== 'battery', since }, { name: 'Інвертор опалення + вода', state: 'charging', has_power: true, since: null }] }] }] } });
+
+await (async () => {
+  api = mk('battery', new Date(at(7, 49)).toISOString()); await W.tick(env, at(8));
+  api = mk('battery', new Date(at(7, 49)).toISOString()); await W.tick(env, at(8, 1));
+  api = mk('grid', null); await W.tick(env, at(13, 30));            // перерва 5,5 год
+  const ev = JSON.parse(kv.get('state')).events['2'];
+  test('Worker: перерва в перевірках позначена «немає даних»', () => {
+    assert.deepEqual(ev.map(e => e[1]), ['off', 'unk', 'on']);
+    assert.equal(ev[0][0], at(7, 49), 'час початку — від інвертора');
+    assert.ok(ev[1][0] > at(8) && ev[1][0] <= at(8, 2));
+  });
+  api = mk('battery', new Date(at(13, 40)).toISOString());
+  await W.tick(env, at(13, 41));
+  test('Worker: секція battery (а «опалення + вода» в charging) → «немає світла», час — від інвертора в тому ж стані', () => {
+    const e = JSON.parse(kv.get('state')).events['2'].at(-1);
+    assert.deepEqual([e[0], e[1], e[2]], [at(13, 40), 'off', 'battery']);
+  });
+})();
+
+console.log(`\nУсі ${n} перевірок пройдено.`);

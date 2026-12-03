@@ -1,13 +1,8 @@
 name: Світло в секції
 on:
-  schedule:
-    # один запуск працює ~50 хв і перевіряє кожні 3 хв; розклад лише перезапускає його
-    # (GitHub часто пропускає часті розклади, тому не покладаємось на */5)
-    - cron: '7,27,47 * * * *'
+  # Розклад вимкнено: історію й пуші веде Cloudflare Worker щохвилини (cloudflare/svitlo-worker.js).
+  # Запускається лише вручну — для запасного status.json у гілці svitlo-data.
   workflow_dispatch: {}
-  push:
-    branches: [main]
-    paths: ['.github/scripts/svitlo.mjs', '.github/workflows/svitlo.yml']
 permissions:
   contents: write
 concurrency:

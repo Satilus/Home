@@ -12,6 +12,7 @@ const API = 'https://portalbot.clientbot.space/api/light/status/';
 const ORIGINS = ['https://satilus.github.io'];
 const SUBJ = 'https://satilus.github.io/Home/';
 const KEEP = 40 * 864e5;
+const GAP = 12 * 60e3;   // перевірка не запускалась довше — у даних пропуск
 const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.googleapis\.com)$/;
 
 export default {
@@ -95,8 +96,12 @@ export async function tick(env, now = Date.now()) {
   if (st.v !== 2) st = { v: 2 };   // v2: стан секції як у бота (grid/charging = світло є)
   st.events ||= {}; st.last ||= {}; st.lastOff ||= {};
   let dirty = false; const changed = [];
+  /* перерва в перевірках (checked пишеться щонайменше раз на 5 хв): позначити її 'unk', щоб період не розтягувався через пропуск */
+  const gapFrom = st.checked && now - st.checked > GAP ? st.checked + 60e3 : 0;
   for (const s of secs) {
-    const k = String(s.id), ev = st.events[k] ||= [], last = ev[ev.length - 1];
+    const k = String(s.id), ev = st.events[k] ||= [];
+    if (gapFrom && ev.length && ev[ev.length - 1][1] !== 'unk') { ev.push([gapFrom, 'unk', 'gap']); dirty = true; }
+    const last = ev[ev.length - 1];
     if (!last || last[1] !== s.group || last[2] !== s.state) {
       const since = Math.max(0, ...s.inverters.filter(i => i.state === s.state).map(i => i.since || 0));   // лише інвертори в тому ж стані
       ev.push([since && since <= now && (!last || since > last[0]) ? since : now, s.group, s.state]); dirty = true;

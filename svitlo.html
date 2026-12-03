@@ -12,7 +12,7 @@
 <link rel="manifest" href="svitlo.webmanifest">
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#E0261C">
-<script src="shared.js?v=48"></script>
+<script src="shared.js?v=49"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -133,8 +133,8 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=48">
-<script src="motion.js?v=48" defer></script>
+<link rel="stylesheet" href="glass.css?v=49">
+<script src="motion.js?v=49" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -146,6 +146,7 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
   <div id="app" aria-live="polite"><div class="skel"></div><div class="skel"></div></div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo.js?v=48"></script>
+<script src="svitlo-core.js?v=49"></script>
+<script src="svitlo.js?v=49"></script>
 </body>
 </html>
