@@ -1,37 +1,199 @@
-// «Тю і де світло?» — посередник Cloudflare Worker.
-// Бере відкритий стан світла з кабінету мешканця OkLand і віддає його застосунку
-// satilus.github.io/Home/svitlo.html (браузер не дозволяє сторінці читати OkLand напряму — немає CORS).
-// Звертається лише до однієї фіксованої адреси, тож це не відкритий проксі. Ключів і паролів немає.
-// Розгортання: Cloudflare Workers Builds (Worker «home») з wrangler.toml у корені репозиторію — автоматично після push.
-// Адреса: https://home.<піддомен>.workers.dev
+// «Тю і де світло?» — Cloudflare Worker «home» (https://home.gfatalll.workers.dev).
+// 1) GET /status   — живий стан світла з кабінету мешканця OkLand для svitlo.html (немає CORS у OkLand).
+// 2) щохвилини (Cron Trigger) — перевіряє OkLand, веде історію змін і одразу надсилає web-push підписаним пристроям.
+// 3) GET /history  — історія змін усіх секцій; GET /vapid — публічний ключ для підписки;
+//    POST /subscribe, POST /unsubscribe — підписка пристрою (з його секцією й порогом заряду).
+// Сховище — KV «svitlo» (прив'язка SV): vapid (ключі, створюються тут же, при першому зверненні),
+// state (історія й останні стани), push (підписки). Ключів і паролів у коді немає.
+// Розгортання: Cloudflare Workers Builds з wrangler.toml у корені репозиторію — автоматично після push.
 
 const API = 'https://portalbot.clientbot.space/api/light/status/';
 const ORIGINS = ['https://satilus.github.io'];
-const FRESH_S = 15;   // кілька натискань поспіль не смикають OkLand частіше, ніж раз на 15 с
+const SUBJ = 'https://satilus.github.io/Home/';
+const KEEP = 40 * 864e5;
+const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.googleapis\.com)$/;
 
 export default {
   async fetch(req, env, ctx) {
     const origin = req.headers.get('Origin') || '';
-    const cors = { 'Access-Control-Allow-Origin': ORIGINS.includes(origin) ? origin : ORIGINS[0], 'Access-Control-Allow-Methods': 'GET, OPTIONS', Vary: 'Origin' };
+    const cors = { 'Access-Control-Allow-Origin': ORIGINS.includes(origin) ? origin : ORIGINS[0], 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin' };
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
-    if (req.method !== 'GET') return new Response('Method not allowed', { status: 405, headers: cors });
     const path = new URL(req.url).pathname;
-    if (path !== '/' && path !== '/status') return new Response('Not found', { status: 404, headers: cors });
-
-    const cache = caches.default, key = new Request('https://svitlo.cache/status');
-    let res = await cache.match(key);
-    if (!res) {
-      let r;
-      try { r = await fetch(API, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (iPhone; tyu-i-de-svitlo)' } }); }
-      catch (e) { return json({ success: false, error: 'OkLand недоступний' }, 502, cors); }
-      if (!r.ok) return json({ success: false, error: 'OkLand HTTP ' + r.status }, 502, cors);
-      res = new Response(await r.text(), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'max-age=' + FRESH_S } });
-      ctx.waitUntil(cache.put(key, res.clone()));
-    }
-    const out = new Response(res.body, res);
-    for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);
-    out.headers.set('Cache-Control', 'no-store');
-    return out;
-  }
+    try {
+      if (req.method === 'GET' && (path === '/' || path === '/status')) return await liveStatus(ctx, cors);
+      if (req.method === 'GET' && path === '/history') {
+        const st = env.SV ? await env.SV.get('state', { type: 'json' }) : null;
+        return json({ success: true, events: (st && st.events) || {}, checked: (st && st.checked) || null }, 200, cors);
+      }
+      if (req.method === 'GET' && path === '/vapid') return json({ pub: (await vapidKeys(env)).pub }, 200, cors);
+      if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
+      if (req.method === 'POST' && path === '/unsubscribe') return await unsubscribe(req, env, cors);
+    } catch (e) { return json({ success: false, error: String(e && e.message || e).slice(0, 200) }, 500, cors); }
+    return new Response('Not found', { status: 404, headers: cors });
+  },
+  async scheduled(event, env, ctx) { ctx.waitUntil(tick(env)); }
 };
-const json = (o, status, cors) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8' } });
+
+const json = (o, status, cors) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+const getApi = () => fetch(API, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (iPhone; tyu-i-de-svitlo)' } });
+
+async function liveStatus(ctx, cors) {
+  const cache = caches.default, key = new Request('https://svitlo.cache/status');
+  let res = await cache.match(key);
+  if (!res) {
+    let r;
+    try { r = await getApi(); } catch (e) { return json({ success: false, error: 'OkLand недоступний' }, 502, cors); }
+    if (!r.ok) return json({ success: false, error: 'OkLand HTTP ' + r.status }, 502, cors);
+    res = new Response(await r.text(), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'max-age=15' } });
+    ctx.waitUntil(cache.put(key, res.clone()));
+  }
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);
+  out.headers.set('Cache-Control', 'no-store');
+  return out;
+}
+
+/* ---------- стан секцій (той самий формат, що й у svitlo.js / .github/scripts/svitlo.mjs) ---------- */
+const ts = v => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : null; };
+function group(s) {
+  if (s.state === 'grid' || s.inverters.some(i => i.power)) return 'on';
+  if (s.state === 'battery' || s.state === 'off') return 'off';
+  if (s.state !== 'no_data' && s.inverters.length && s.inverters.every(i => i.state === 'battery' || i.state === 'off')) return 'off';
+  return 'unk';
+}
+export function normalize(j) {
+  const invB = new Map(((j.inverters || {}).buildings || []).map(b => [b.building, b])), out = [];
+  for (const b of j.buildings || []) {
+    const ib = invB.get(b.building), isec = new Map(((ib && ib.sections) || []).map(s => [s.id, s]));
+    for (const s of b.sections || []) {
+      const inverters = ((isec.get(s.id) || {}).inverters || []).map(i => ({ name: String(i.name || ''), state: String(i.state || ''), power: i.has_power === true, since: ts(i.since), battery: typeof i.battery_percent === 'number' ? i.battery_percent : null, toEmpty: String(i.to_empty_text || '') }));
+      const sec = { id: s.id, building: String(b.name || ''), name: String(s.name || ''), state: String(s.state || 'no_data'), inverters };
+      sec.group = group(sec);
+      out.push(sec);
+    }
+  }
+  return out;
+}
+/* інвертор «опалення + вода» — аварійне живлення всієї секції */
+const mainInv = s => s.inverters.find(i => /опален|вода/i.test(i.name)) || s.inverters.filter(i => i.battery != null).sort((a, b) => a.battery - b.battery)[0] || null;
+const fmtDur = ms => { const m = Math.max(1, Math.round(ms / 60e3)), h = Math.floor(m / 60); return h ? `${h} год${m % 60 ? ' ' + (m % 60) + ' хв' : ''}` : `${m} хв`; };
+
+/* ---------- щохвилинна перевірка ---------- */
+export async function tick(env, now = Date.now()) {
+  let j;
+  try { const r = await getApi(); if (!r.ok) return { error: r.status }; j = await r.json(); } catch (e) { return { error: String(e) }; }
+  if (!j || !j.success || !Array.isArray(j.buildings)) return { error: 'bad' };
+  const secs = normalize(j);
+  const st = (await env.SV.get('state', { type: 'json' })) || {};
+  st.events ||= {}; st.last ||= {}; st.lastOff ||= {};
+  let dirty = false; const changed = [];
+  for (const s of secs) {
+    const k = String(s.id), ev = st.events[k] ||= [], last = ev[ev.length - 1];
+    if (!last || last[1] !== s.group || last[2] !== s.state) {
+      const since = Math.max(0, ...s.inverters.map(i => i.since || 0));
+      ev.push([since && since <= now && (!last || since > last[0]) ? since : now, s.group, s.state]); dirty = true;
+    }
+    while (ev.length > 1 && ev[1][0] < now - KEEP) { ev.shift(); dirty = true; }
+    s.since = ev[ev.length - 1][0];
+    if (s.group !== 'unk') {
+      const prev = st.last[k];
+      if (prev && prev !== s.group) changed.push({ s, off: st.lastOff[k] });
+      if (s.group === 'off' && prev !== 'off') st.lastOff[k] = s.since;
+      if (prev !== s.group) { st.last[k] = s.group; dirty = true; }
+    }
+  }
+  if (dirty || !st.checked || now - st.checked > 15 * 60e3) { st.checked = now; await env.SV.put('state', JSON.stringify(st)); }
+
+  const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
+  if (!P.subs.length) return { changed: changed.length, sent: 0 };
+  const v = await vapidKeys(env);
+  let pdirty = false, sent = 0;
+  for (const sub of P.subs) {
+    const s = secs.find(x => x.id === sub.sec); if (!s) continue;
+    const place = `${s.building} · ${s.name}`, msgs = [];
+    for (const c of changed) if (c.s.id === sub.sec) {
+      if (c.s.group === 'on') msgs.push({ title: '💡 Світло з\'явилося', body: place + (c.off && c.s.since > c.off ? ' · не було ' + fmtDur(c.s.since - c.off) : ''), tag: 'svitlo-' + s.id });
+      else { const m = mainInv(s); msgs.push({ title: '🔋 Світло зникло', body: place + ' · ' + (s.state === 'battery' ? 'на батареях' + (m && m.battery != null ? ' ' + m.battery + '%' : '') + (m && m.toEmpty ? ', вистачить ≈ ' + m.toEmpty : '') : 'живлення немає'), tag: 'svitlo-' + s.id }); }
+    }
+    const m = mainInv(s), b = m ? m.battery : null, low = Number(sub.low) || 0;
+    if (low && s.group === 'off' && b != null && b <= low && !sub.lowSent) { msgs.push({ title: '🪫 Батареї сідають', body: `${place} · аварійне живлення ${b}%${m.toEmpty ? ', вистачить ≈ ' + m.toEmpty : ''}`, tag: 'svitlo-low-' + s.id }); sub.lowSent = true; pdirty = true; }
+    else if (sub.lowSent && (s.group === 'on' || (b != null && b > low + 5))) { sub.lowSent = false; pdirty = true; }
+    for (const msg of msgs) {
+      const code = await sendPush(sub, { ...msg, url: 'svitlo.html', icon: 'icons/svitlo-192.png' }, v);
+      if (code === 404 || code === 410) { sub.dead = true; pdirty = true; break; }
+      if (code >= 200 && code < 300) sent++;
+    }
+  }
+  if (pdirty) { P.subs = P.subs.filter(x => !x.dead); await env.SV.put('push', JSON.stringify(P)); }
+  return { changed: changed.length, sent };
+}
+
+/* ---------- підписки ---------- */
+async function subscribe(req, env, cors) {
+  const b = await req.json().catch(() => null);
+  const sub = b && b.sub, ep = sub && String(sub.endpoint || '');
+  let host = ''; try { const u = new URL(ep); if (u.protocol === 'https:') host = u.hostname; } catch (e) {}
+  if (!host || !PUSH_HOSTS.test(host) || !sub.keys || !/^[\w-]{80,100}$/.test(sub.keys.p256dh || '') || !/^[\w-]{16,32}$/.test(sub.keys.auth || '')) return json({ success: false, error: 'неправильна підписка' }, 400, cors);
+  const sec = Number(b.sec), low = Number(b.low) || 0;
+  if (!Number.isInteger(sec) || sec < 1 || sec > 99 || low < 0 || low > 90) return json({ success: false, error: 'неправильні налаштування' }, 400, cors);
+  const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
+  const old = P.subs.find(x => x.endpoint === ep);
+  P.subs = P.subs.filter(x => x.endpoint !== ep).concat([{ endpoint: ep, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, sec, low, lowSent: old ? !!old.lowSent : false, at: Date.now() }]).slice(-20);
+  await env.SV.put('push', JSON.stringify(P));
+  return json({ success: true }, 200, cors);
+}
+async function unsubscribe(req, env, cors) {
+  const b = await req.json().catch(() => null), ep = b && String(b.endpoint || '');
+  const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
+  const n = P.subs.length; P.subs = P.subs.filter(x => x.endpoint !== ep);
+  if (P.subs.length !== n) await env.SV.put('push', JSON.stringify(P));
+  return json({ success: true }, 200, cors);
+}
+
+/* ---------- web push (RFC 8291 aes128gcm + VAPID RFC 8292) на WebCrypto ---------- */
+const enc = new TextEncoder();
+export const b64u = buf => { let s = ''; for (const c of new Uint8Array(buf)) s += String.fromCharCode(c); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+export const fromB64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+const concat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+async function hkdf(salt, ikm, info, len) {
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, len * 8));
+}
+export async function vapidKeys(env) {
+  let v = await env.SV.get('vapid', { type: 'json' });
+  if (!v) {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    v = { jwk: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64u(await crypto.subtle.exportKey('raw', kp.publicKey)) };
+    await env.SV.put('vapid', JSON.stringify(v));
+  }
+  return v;
+}
+export async function vapidHeader(endpoint, v) {
+  const h = b64u(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const p = b64u(enc.encode(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: SUBJ })));
+  const { key_ops, ext, ...jwk } = v.jwk;
+  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(h + '.' + p));
+  return `vapid t=${h}.${p}.${b64u(sig)}, k=${v.pub}`;
+}
+export async function encryptPayload(keys, text) {
+  const ua = fromB64u(keys.p256dh), auth = fromB64u(keys.auth);
+  const as = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey('raw', as.publicKey));
+  const uaKey = await crypto.subtle.importKey('raw', ua, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, as.privateKey, 256));
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const ikm = await hkdf(auth, shared, concat(enc.encode('WebPush: info\0'), ua, asPub), 32);
+  const cek = await hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 12);
+  const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, concat(enc.encode(text), new Uint8Array([2]))));
+  const rs = new Uint8Array([0, 0, 16, 0]);   // 4096
+  return concat(salt, rs, new Uint8Array([asPub.length]), asPub, ct);
+}
+async function sendPush(sub, msg, v) {
+  try {
+    const r = await fetch(sub.endpoint, { method: 'POST', headers: { Authorization: await vapidHeader(sub.endpoint, v), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'high', Topic: String(msg.tag || 'svitlo').replace(/[^\w-]/g, '').slice(0, 32) }, body: await encryptPayload(sub.keys, JSON.stringify(msg)) });
+    return r.status;
+  } catch (e) { return 0; }
+}

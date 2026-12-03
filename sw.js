@@ -1,5 +1,5 @@
 /* «Тю і Шо глянемо» — офлайн: сторінки беремо з мережі, а без неї — з кешу; картинки кешуємо. */
-const V = 'tyuisho-v42';
+const V = 'tyuisho-v43';
 const SHELL = ['./', 'index.html', 'kino.html', 'phrases.js', 'shared.js', 'glass.css', 'motion.js', 'home.js', 'kino.js', 'news.html', 'news.js', 'fonts.css', 'manifest.webmanifest', 'icons/icon-192.png', 'svitlo.html', 'svitlo.js', 'svitlo.webmanifest', 'icons/svitlo-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== V + '-img').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -20,7 +20,7 @@ self.addEventListener('fetch', e => {
 /* push-сповіщення про нові серії */
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: 'Тю і Шо глянемо', body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Нова серія', { body: d.body || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: d.tag || undefined, data: { url: d.url || './' } }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Нова серія', { body: d.body || '', icon: d.icon || 'icons/icon-192.png', badge: d.icon || 'icons/icon-192.png', tag: d.tag || undefined, data: { url: d.url || './' } }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

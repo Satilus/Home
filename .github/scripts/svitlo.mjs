@@ -161,7 +161,8 @@ async function main() {
   }
   fs.writeFileSync(path.join(OUT, 'history.json'), JSON.stringify(hist));
 
-  if (!msgs.length) return;
+  // Пуші про світло тепер надсилає Cloudflare Worker (cloudflare/svitlo-worker.js) щохвилини — тут лише історія.
+  if (!msgs.length || process.env.SVITLO_PUSH !== '1') return;
   console.log('Події:', msgs.map(m => m.title + ' — ' + m.body).join(' | '));
   if (!g || cfg.push === false || !g.push.vapid || !(g.push.subs || []).length) { console.log('Немає підписаних пристроїв або сповіщення про світло вимкнені.'); return; }
   const webpush = (await import('web-push')).default;

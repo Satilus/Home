@@ -1,6 +1,6 @@
 /* «Тю і де світло?» — чи є світло в секції ЖК Окланд.
    Поточний стан — наживо з OkLand через посередника Cloudflare Worker (LIVE) щоразу при відкритті й натисканні «Оновити дані».
-   Історію (графік, статистика) і пуші веде GitHub Actions (.github/workflows/svitlo.yml) у гілці svitlo-data.
+   Пуші й щохвилинну історію веде той самий посередник (Cron), старішу історію — GitHub Actions у гілці svitlo-data.
    Якщо посередник недоступний — показуємо status.json з svitlo-data. Налаштування — lists.svitlo (синхронізується). */
 'use strict';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -64,7 +64,18 @@ async function load(force) {
   const btn = $('#refresh'); btn.classList.add('spin');
   const q = '?t=' + Math.floor(Date.now() / (force ? 1 : 60e3));
   /* історія — з GitHub (для графіка), паралельно з живим станом */
-  const hp = fetch(DATA + 'history.json' + q, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const hGit = fetch(DATA + 'history.json' + q, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const hLive = LIVE ? fetch(LIVE + '/history?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null);
+  /* історія з обох джерел: GitHub (старіша) + посередник (щохвилинна) */
+  const hp = Promise.all([hGit, hLive]).then(([g, l]) => {
+    if (!g && !l) return null;
+    const out = { events: {} }, ids = new Set([...Object.keys((g && g.events) || {}), ...Object.keys((l && l.events) || {})]);
+    for (const id of ids) {
+      const all = [...(((g && g.events) || {})[id] || []), ...(((l && l.events) || {})[id] || [])].sort((a, b) => a[0] - b[0]);
+      out.events[id] = all.filter((e, i) => i === 0 || e[1] !== all[i - 1][1] || e[2] !== all[i - 1][2]);
+    }
+    return out;
+  });
   let ok = false;
   if (LIVE) {
     try {
@@ -169,7 +180,7 @@ function render() {
     <div class="opt"><div><b>Пуш, коли світло зникає чи з'являється</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
     <div class="opt"><div><b>Попередити про розряд батарей</b><small>Коли заряд опуститься до цього рівня</small></div><select id="lowSel" aria-label="Поріг заряду">${[0, 10, 20, 30, 50].map(v => `<option value="${v}"${Number(c.low) === v ? ' selected' : ''}>${v ? v + '%' : 'ніколи'}</option>`).join('')}</select></div>
   </div>
-  <p class="note">${LIVE ? 'Стан оновлюється наживо при відкритті; історію для графіка GitHub пише кожні ~3 хв.' : 'Перевірка кожні ~3 хв.'}<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
+  <p class="note">Стан оновлюється наживо при відкритті; сервер перевіряє світло щохвилини й одразу надсилає пуш.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
 
   $('#app').innerHTML = h;
   paintPush();
@@ -177,23 +188,57 @@ function render() {
   tick = setInterval(() => { const d = $('#dur'); if (d && s.since) d.textContent = (k === 'on' ? 'вже ' : '') + dur(Date.now() - s.since); const u = $('#updAt'); if (u) u.textContent = updText(); }, 30e3);
 }
 
+/* ---------- пуші: підписка на посередника (він щохвилини перевіряє OkLand і сам надсилає сповіщення) ---------- */
+const b64u = buf => { let x = ''; for (const c of new Uint8Array(buf)) x += String.fromCharCode(c); return btoa(x).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const fromB64u = x => Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((x.length + 3) % 4)), c => c.charCodeAt(0));
+const standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const isIOS = () => /iPhone|iPad/.test(navigator.userAgent);
+async function pushState() {
+  if (!LIVE) return { ok: false, why: 'nolive' };
+  if (isIOS() && !standalone()) return { ok: false, why: 'install' };
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return { ok: false, why: 'unsupported' };
+  const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
+  return { ok: true, sub, on: !!sub && Notification.permission === 'granted' && cache.get('sub') === sub.endpoint };
+}
+async function registerSub(sub) {
+  const c = cfg();
+  const r = await fetch(LIVE + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sub: sub.toJSON(), sec: Number(c.sec), low: Number(c.low) || 0 }) });
+  if (!r.ok) throw new Error('Посередник не прийняв підписку — спробуй ще раз');
+  cache.set('sub', sub.endpoint); cache.set('reg', Date.now());
+}
+async function pushOn() {
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Дозвіл на сповіщення не надано. Його можна ввімкнути в Параметрах iPhone → Сповіщення.');
+  const reg = await navigator.serviceWorker.ready;
+  const pub = (await (await fetch(LIVE + '/vapid', { cache: 'no-store' })).json()).pub;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && sub.options && sub.options.applicationServerKey && b64u(sub.options.applicationServerKey) !== pub) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(pub) });
+  await registerSub(sub);
+}
+async function pushOff() {
+  const st = await pushState();
+  if (st.sub) await fetch(LIVE + '/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: st.sub.endpoint }) }).catch(() => {});
+  cache.set('sub', null);
+}
+/* оновити підписку на посереднику (секція, поріг) — при зміні налаштувань і раз на добу */
+async function syncSub(force) {
+  try { const st = await pushState(); if (st.on && (force || Date.now() - (cache.get('reg') || 0) > 864e5)) await registerSub(st.sub); } catch (e) {}
+}
 async function paintPush() {
   const sw = $('#pushSw'), hint = $('#pushHint'); if (!sw) return;
-  if (!window.TyuPush) { hint.textContent = 'Недоступно в цьому браузері'; return; }
-  const st = await window.TyuPush.status().catch(() => ({ ok: false }));
-  const c = cfg();
-  if (!st.ok) { hint.textContent = st.why === 'install' ? 'Спершу додай «Світло» на головний екран: Поділитися → На початковий екран' : 'Цей браузер не підтримує сповіщення'; return; }
+  const st = await pushState().catch(() => ({ ok: false }));
+  if (!st.ok) { hint.textContent = st.why === 'install' ? 'Спершу додай застосунок на головний екран: Поділитися → На екран Додому' : st.why === 'nolive' ? 'Посередник не налаштований' : 'Цей браузер не підтримує сповіщення'; return; }
   sw.disabled = false;
-  const on = st.on && c.push !== false;
-  sw.setAttribute('aria-checked', String(on));
-  hint.textContent = on ? 'Увімкнено на цьому пристрої' : !st.sync ? 'Потрібна синхронізація: кнопка «Дані» вгорі → токен GitHub' : 'Вимкнено';
+  sw.setAttribute('aria-checked', String(st.on));
+  hint.textContent = st.on ? 'Увімкнено: перевірка щохвилини, пуш приходить за ~1 хв' : 'Вимкнено';
 }
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }
 
 document.addEventListener('click', async e => {
   const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
-  const sc = e.target.closest('[data-sec]'); if (sc) { setCfg({ sec: Number(sc.dataset.sec) }); window.TyuSound && TyuSound.play('click'); render(); toast('Стежу за цією секцією'); scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  const sc = e.target.closest('[data-sec]'); if (sc) { setCfg({ sec: Number(sc.dataset.sec) }); syncSub(true); window.TyuSound && TyuSound.play('click'); render(); toast('Стежу за цією секцією'); scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (e.target.closest('#refresh')) { load(true); return; }
   const rb = e.target.closest('#refreshBig'); if (rb) {
     if (rb.classList.contains('spin')) return;
@@ -206,15 +251,16 @@ document.addEventListener('click', async e => {
   const sw = e.target.closest('#pushSw'); if (sw && !sw.disabled) {
     const want = sw.getAttribute('aria-checked') !== 'true'; sw.disabled = true;
     try {
-      if (want) { await window.TyuPush.enable(); setCfg({ push: true }); toast('Сповіщення про світло ввімкнено 🔔'); }
-      else { setCfg({ push: false }); toast('Сповіщення про світло вимкнено'); }
-    } catch (err) { toast(err.message); }
+      if (want) { await pushOn(); toast('Сповіщення про світло ввімкнено 🔔'); }
+      else { await pushOff(); toast('Сповіщення про світло вимкнено'); }
+    } catch (err) { toast(err.message || 'Не вдалося'); }
     paintPush();
   }
 });
-document.addEventListener('change', e => { if (e.target.id === 'lowSel') { setCfg({ low: Number(e.target.value) }); toast('Збережено'); } });
+document.addEventListener('change', e => { if (e.target.id === 'lowSel') { setCfg({ low: Number(e.target.value) }); syncSub(true); toast('Збережено'); } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
 setInterval(() => { if (document.visibilityState === 'visible') load(); }, 120e3);
 
 if (status) render();
 load();
+syncSub(false);

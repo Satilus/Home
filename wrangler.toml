@@ -1,6 +1,13 @@
 # «Тю і де світло?» — Cloudflare Worker «home» (Workers Builds з цього репозиторію розгортає його після кожного push).
-# Це посередник до відкритого стану світла OkLand для svitlo.html; сам сайт і далі живе на GitHub Pages.
+# Посередник до стану світла OkLand для svitlo.html, щохвилинна перевірка й web-push. Сам сайт живе на GitHub Pages.
 name = "home"
 main = "cloudflare/svitlo-worker.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
+
+[triggers]
+crons = ["* * * * *"]
+
+[[kv_namespaces]]
+binding = "SV"
+id = "2cc3df4312bf4b90a9efcbc73c687009"
