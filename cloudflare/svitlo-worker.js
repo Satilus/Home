@@ -2,8 +2,8 @@
 // Бере відкритий стан світла з кабінету мешканця OkLand і віддає його застосунку
 // satilus.github.io/Home/svitlo.html (браузер не дозволяє сторінці читати OkLand напряму — немає CORS).
 // Звертається лише до однієї фіксованої адреси, тож це не відкритий проксі. Ключів і паролів немає.
-// Встановлення: dash.cloudflare.com → Workers & Pages → Create → Worker → назва svitlo → Deploy →
-// Edit code → замінити весь код цим → Deploy. Адреса виду https://svitlo.<ваш-піддомен>.workers.dev
+// Розгортання: Cloudflare Workers Builds (Worker «home») з wrangler.toml у корені репозиторію — автоматично після push.
+// Адреса: https://home.<піддомен>.workers.dev
 
 const API = 'https://portalbot.clientbot.space/api/light/status/';
 const ORIGINS = ['https://satilus.github.io'];
