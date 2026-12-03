@@ -1,0 +1,162 @@
+/* «Тю і Шо глянемо» — Світло: чи є світло в секції ЖК Окланд.
+   Дані збирає GitHub Actions (.github/workflows/svitlo.yml) у гілку svitlo-data:
+   status.json — поточний стан усіх секцій, history.json — історія змін. Налаштування — lists.svitlo (синхронізується). */
+'use strict';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = s => document.querySelector(s);
+const DATA = 'https://raw.githubusercontent.com/Satilus/Home/svitlo-data/';
+const DEF = { sec: 2, push: true, low: 20 };   // Будинок 56 · Секція 3
+const cfg = () => { try { return { ...DEF, ...(JSON.parse(localStorage.getItem('lists.svitlo') || 'null') || {}) }; } catch (e) { return { ...DEF }; } };
+const setCfg = p => localStorage.setItem('lists.svitlo', JSON.stringify({ ...cfg(), ...p }));
+const cache = { get(k) { try { return JSON.parse(localStorage.getItem('svitlo.' + k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('svitlo.' + k, JSON.stringify(v)); } catch (e) {} } };
+
+const G = {
+  on: { c: 'var(--on)', t: 'Світло є', ic: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/>' },
+  battery: { c: 'var(--bat)', t: 'Світла немає', ic: '<rect x="3" y="7" width="16" height="10" rx="2.5"/><path d="M22 11v2"/><path d="m11.5 8.5-2 3.5h3l-2 3.5"/>' },
+  off: { c: 'var(--off)', t: 'Живлення немає', ic: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/><path d="M3 3l18 18"/>' },
+  unk: { c: 'var(--unk)', t: 'Немає даних', ic: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01"/>' }
+};
+const kind = (group, state) => group === 'on' ? 'on' : group === 'off' ? (state === 'off' ? 'off' : 'battery') : 'unk';
+const svg = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+
+const pad = n => String(n).padStart(2, '0');
+const hm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const dayStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const DAYS = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const when = t => { const ds = dayStart(Date.now()), d = dayStart(t); return (d === ds ? 'сьогодні' : d === ds - 864e5 ? 'вчора' : DAYS[new Date(t).getDay()] + ' ' + new Date(t).getDate() + '.' + pad(new Date(t).getMonth() + 1)) + ' ' + hm(t); };
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d} д ${h % 24} год` : h ? `${h} год ${m % 60} хв` : `${m} хв`; };
+const hrs = ms => { const h = ms / 36e5; return h < 10 ? h.toFixed(1).replace('.', ',') : String(Math.round(h)); };
+
+let status = cache.get('status'), hist = cache.get('history'), range = 1, tick = null;
+
+async function load(force) {
+  const btn = $('#refresh'); btn.classList.add('spin');
+  try {
+    const q = '?t=' + Math.floor(Date.now() / (force ? 1 : 60e3));
+    const [s, h] = await Promise.all([fetch(DATA + 'status.json' + q, { cache: 'no-store' }), fetch(DATA + 'history.json' + q, { cache: 'no-store' })]);
+    if (s.ok) { status = await s.json(); cache.set('status', status); }
+    if (h.ok) { hist = await h.json(); cache.set('history', hist); }
+    if (!s.ok && !status) throw new Error(s.status === 404 ? 'first' : 'HTTP ' + s.status);
+  } catch (e) {
+    if (!status) { $('#app').innerHTML = `<div class="box muted" style="text-align:center">${e.message === 'first' ? 'Даних ще немає — перший збір з\'явиться за кілька хвилин після запуску «Світло в секції» в GitHub Actions.' : 'Не вдалося завантажити дані. Перевір інтернет і спробуй ще раз.'}</div>`; btn.classList.remove('spin'); return; }
+    toast('Немає зв\'язку — показано збережене');
+  }
+  btn.classList.remove('spin');
+  render();
+}
+
+/* відрізки стану секції за [from, to): з подій history.events[sec] = [[t, group, state], ...] */
+function segments(sec, from, to) {
+  const ev = ((hist && hist.events) || {})[sec] || [], out = [];
+  for (let i = 0; i < ev.length; i++) {
+    const a = ev[i][0], b = i + 1 < ev.length ? ev[i + 1][0] : Math.min(Date.now(), to);
+    const s = Math.max(a, from), e = Math.min(b, to);
+    if (e > s) out.push({ s, e, k: kind(ev[i][1], ev[i][2]) });
+  }
+  return out;
+}
+
+function render() {
+  const c = cfg(), secs = (status && status.sections) || [];
+  const s = secs.find(x => x.id === Number(c.sec)) || secs[0];
+  if (!s) { $('#app').innerHTML = '<div class="box muted">Секцій у даних немає.</div>'; return; }
+  $('#place').textContent = `${s.building} · ${s.name}`;
+  const k = kind(s.group, s.state), g = G[k];
+  const stale = status.fetched && Date.now() - status.fetched > 30 * 60e3;
+  const bats = s.inverters.map(i => i.battery).filter(x => x != null);
+  const bat = bats.length ? Math.min(...bats) : null;
+  const left = s.inverters.map(i => i.toEmpty).filter(Boolean)[0], full = s.inverters.map(i => i.toFull).filter(Boolean)[0];
+  const bc = bat == null ? '' : bat <= 20 ? 'var(--off)' : bat <= 50 ? 'var(--bat)' : 'var(--on)';
+
+  let h = `<div class="box now" data-g="${s.group}" style="--c:${g.c}">
+    <div class="orb">${svg(g.ic)}</div>
+    <h2>${g.t}</h2>
+    ${k === 'battery' ? '<div class="sub">секція працює від батарей</div>' : ''}
+    <div class="dur" id="dur">${s.since ? (k === 'on' ? 'вже ' : '') + dur(Date.now() - s.since) : ''}</div>
+    <div class="sub">${s.since ? 'з ' + when(s.since) : ''}</div>
+    ${bat != null ? `<div class="bat"><div class="row"><span>Заряд батарей</span><span>${bat}%</span></div><div class="bar"><i style="width:${Math.max(2, bat)}%;--bc:${bc}"></i></div>
+      <div class="sub" style="text-align:center;margin-top:8px">${k !== 'on' && left ? 'вистачить ще ≈ ' + esc(left) : k === 'on' && full && bat < 100 ? 'до повного заряду ≈ ' + esc(full) : ''}</div></div>` : ''}
+    ${stale ? `<div class="warn">Дані застарілі: остання перевірка ${when(status.fetched)}</div>` : ''}
+    ${status.error && status.errorAt > (status.fetched || 0) ? `<div class="warn">Кабінет OkLand не відповідає (${esc(status.error)})</div>` : ''}
+  </div>`;
+
+  if (s.inverters.length) {
+    h += `<h2 class="sec">Інвертори</h2><div class="box">${s.inverters.map(i => {
+      const ik = i.power ? 'on' : i.state === 'battery' ? 'battery' : i.state === 'off' ? 'off' : 'unk';
+      return `<div class="inv" style="--c:${G[ik].c}"><div class="ic">${svg(G[ik].ic)}</div><div class="bd"><b>${esc(i.name)}</b><small>${esc([i.power ? 'від мережі' : ik === 'battery' ? 'від батарей' : G[ik].t.toLowerCase(), i.load && 'навантаження ' + i.load, i.power ? (i.toFull && 'заряд ≈ ' + i.toFull) : (i.toEmpty && 'вистачить ≈ ' + i.toEmpty)].filter(Boolean).join(' · '))}</small></div>${i.battery != null ? `<div class="pct">${i.battery}%</div>` : ''}</div>`;
+    }).join('')}</div>`;
+  }
+
+  /* статистика й графік */
+  const now = Date.now(), from = dayStart(now) - (range - 1) * 864e5;
+  const seg = segments(s.id, from, now), offMs = seg.filter(x => x.k !== 'on' && x.k !== 'unk').reduce((a, x) => a + x.e - x.s, 0);
+  const known = seg.filter(x => x.k !== 'unk').reduce((a, x) => a + x.e - x.s, 0);
+  const outs = [], ev = ((hist && hist.events) || {})[s.id] || [];
+  for (let i = 0; i < ev.length; i++) if (ev[i][1] === 'off' && (i === 0 || ev[i - 1][1] !== 'off')) { let j = i + 1; while (j < ev.length && ev[j][1] === 'off') j++; const e = j < ev.length ? ev[j][0] : now; if (e > from) outs.push({ s: ev[i][0], e }); }
+  const longest = outs.reduce((a, o) => Math.max(a, o.e - Math.max(o.s, from)), 0);
+  h += `<h2 class="sec">Статистика</h2><div class="box">
+    <div class="seg" role="group" aria-label="Період">${[[1, 'Сьогодні'], [7, '7 днів'], [30, '30 днів']].map(([v, t]) => `<button data-range="${v}" aria-pressed="${range === v}">${t}</button>`).join('')}</div>
+    <div class="kpis"><div class="kpi"><b>${hrs(offMs)}</b><small>год без світла</small></div><div class="kpi"><b>${outs.length}</b><small>відключень</small></div><div class="kpi"><b>${known ? Math.round(100 - offMs / known * 100) + '%' : '—'}</b><small>часу зі світлом</small></div></div>
+    ${longest ? `<div class="sub muted" style="font-size:13px;margin:-4px 0 12px">Найдовше без світла: ${dur(longest)}</div>` : ''}
+    <div class="tl">${Array.from({ length: Math.min(range, 7) }, (_, n) => {
+      const d0 = dayStart(now) - n * 864e5, d1 = d0 + 864e5;
+      return `<div class="d">${n === 0 ? 'Сьогодні' : n === 1 ? 'Вчора' : DAYS[new Date(d0).getDay()] + ' ' + new Date(d0).getDate()}</div><div class="track">${segments(s.id, d0, d1).map(x => `<i style="left:${(x.s - d0) / 864e5 * 100}%;width:${(x.e - x.s) / 864e5 * 100}%;background:${G[x.k].c}"></i>`).join('')}</div>`;
+    }).join('')}<div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
+    <div class="legend"><span style="--c:var(--on)">світло є</span><span style="--c:var(--bat)">батареї</span><span style="--c:var(--off)">немає живлення</span><span style="--c:var(--unk)">немає даних</span></div>
+  </div>`;
+
+  /* останні події */
+  const recent = ev.map((e, i) => ({ t: e[0], k: kind(e[1], e[2]), d: (i + 1 < ev.length ? ev[i + 1][0] : now) - e[0], cur: i === ev.length - 1 })).filter((e, i, a) => i === 0 || e.k !== a[i - 1].k).reverse().slice(0, 12);
+  if (recent.length) h += `<h2 class="sec">Останні зміни</h2><div class="box">${recent.map(e => `<div class="ev"><time>${when(e.t)}</time><span class="t"><span class="dot" style="--c:${G[e.k].c}"></span>${e.k === 'on' ? 'Світло з\'явилося' : e.k === 'battery' ? 'Світло зникло' : e.k === 'off' ? 'Живлення зникло' : 'Немає даних'}</span><small>${e.cur ? 'триває' : dur(e.d)}</small></div>`).join('')}</div>`;
+
+  /* усі секції */
+  const blds = [...new Set(secs.map(x => x.building))];
+  h += `<h2 class="sec">Усі секції</h2><div class="box">${blds.map(b => `<div class="bld"><h3>${esc(b)}</h3><div class="secs">${secs.filter(x => x.building === b).map(x => { const xk = kind(x.group, x.state); return `<button class="sc" data-sec="${x.id}" aria-pressed="${x.id === s.id}" aria-label="${esc(b + ', ' + x.name + ': ' + G[xk].t)}"><span class="dot" style="--c:${G[xk].c}"></span>${esc(x.name.replace('Секція ', 'С'))}<small>${x.battery != null && xk !== 'on' ? x.battery + '%' : G[xk].t.split(' ')[1] || ''}</small></button>`; }).join('')}</div></div>`).join('')}
+    <div class="sub muted" style="font-size:12px">Торкнись секції, щоб стежити за нею.${status.total != null ? ` Зі світлом: ${status.on} з ${status.total}.` : ''}</div></div>`;
+
+  /* налаштування */
+  h += `<h2 class="sec">Сповіщення</h2><div class="box" id="pushBox">
+    <div class="opt"><div><b>Пуш, коли світло зникає чи з'являється</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
+    <div class="opt"><div><b>Попередити про розряд батарей</b><small>Коли заряд опуститься до цього рівня</small></div><select id="lowSel" aria-label="Поріг заряду">${[0, 10, 20, 30, 50].map(v => `<option value="${v}"${Number(c.low) === v ? ' selected' : ''}>${v ? v + '%' : 'ніколи'}</option>`).join('')}</select></div>
+  </div>
+  <p class="note">Перевірка кожні ~5 хв (GitHub може запізнюватися на 5–15 хв).<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
+
+  $('#app').innerHTML = h;
+  paintPush();
+  clearInterval(tick);
+  tick = setInterval(() => { const d = $('#dur'); if (d && s.since) d.textContent = (k === 'on' ? 'вже ' : '') + dur(Date.now() - s.since); }, 30e3);
+}
+
+async function paintPush() {
+  const sw = $('#pushSw'), hint = $('#pushHint'); if (!sw) return;
+  if (!window.TyuPush) { hint.textContent = 'Недоступно в цьому браузері'; return; }
+  const st = await window.TyuPush.status().catch(() => ({ ok: false }));
+  const c = cfg();
+  if (!st.ok) { hint.textContent = st.why === 'install' ? 'Спершу додай «Світло» на головний екран: Поділитися → На початковий екран' : 'Цей браузер не підтримує сповіщення'; return; }
+  sw.disabled = false;
+  const on = st.on && c.push !== false;
+  sw.setAttribute('aria-checked', String(on));
+  hint.textContent = on ? 'Увімкнено на цьому пристрої' : !st.sync ? 'Потрібна синхронізація: кнопка «Дані» вгорі → токен GitHub' : 'Вимкнено';
+}
+
+function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }
+
+document.addEventListener('click', async e => {
+  const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
+  const sc = e.target.closest('[data-sec]'); if (sc) { setCfg({ sec: Number(sc.dataset.sec) }); window.TyuSound && TyuSound.play('click'); render(); toast('Стежу за цією секцією'); scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (e.target.closest('#refresh')) { load(true); return; }
+  const sw = e.target.closest('#pushSw'); if (sw && !sw.disabled) {
+    const want = sw.getAttribute('aria-checked') !== 'true'; sw.disabled = true;
+    try {
+      if (want) { await window.TyuPush.enable(); setCfg({ push: true }); toast('Сповіщення про світло ввімкнено 🔔'); }
+      else { setCfg({ push: false }); toast('Сповіщення про світло вимкнено'); }
+    } catch (err) { toast(err.message); }
+    paintPush();
+  }
+});
+document.addEventListener('change', e => { if (e.target.id === 'lowSel') { setCfg({ low: Number(e.target.value) }); toast('Збережено'); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
+setInterval(() => { if (document.visibilityState === 'visible') load(); }, 120e3);
+
+if (status) render();
+load();

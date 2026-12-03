@@ -1,0 +1,16 @@
+{
+ "id": "./svitlo.html",
+ "name": "Світло",
+ "short_name": "Світло",
+ "description": "Чи є світло в моїй секції ЖК Окланд",
+ "lang": "uk",
+ "start_url": "./svitlo.html",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#000000",
+ "theme_color": "#E0261C",
+ "icons": [
+  {"src": "icons/svitlo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+  {"src": "icons/svitlo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+ ]
+}

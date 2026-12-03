@@ -1,0 +1,49 @@
+name: Світло в секції
+on:
+  schedule:
+    - cron: '*/5 * * * *'   # кожні 5 хв (GitHub може запускати із запізненням)
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: ['.github/scripts/svitlo.mjs', '.github/workflows/svitlo.yml']
+permissions:
+  contents: write
+concurrency:
+  group: svitlo
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      # дії закріплені за точним комітом (не за тегом), щоб їх не можна було непомітно підмінити
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: 20
+      - name: Встановити web-push (точна версія, без скриптів встановлення)
+        run: npm install --no-audit --no-fund --ignore-scripts --prefix .github/scripts web-push@3.6.7
+      - name: Взяти попередню історію з гілки svitlo-data
+        run: |
+          mkdir -p prev out
+          if git fetch -q --depth=1 origin svitlo-data; then
+            git show FETCH_HEAD:history.json > prev/history.json || true
+            git show FETCH_HEAD:status.json > prev/status.json || true
+          fi
+      - name: Перевірити світло й надіслати сповіщення
+        run: node .github/scripts/svitlo.mjs
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+      - name: Опублікувати в гілку svitlo-data
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd out
+          git init -q -b svitlo-data
+          git config user.name "svitlo-bot"
+          git config user.email "svitlo-bot@users.noreply.github.com"
+          git add status.json history.json
+          git commit -q -m "Світло $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" svitlo-data
