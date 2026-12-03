@@ -34,6 +34,7 @@ const hrs = ms => { const h = ms / 36e5; return h < 10 ? h.toFixed(1).replace('.
 let status = cache.get('status'), hist = cache.get('history'), range = 1, tick = null;
 
 /* відповідь OkLand → той самий формат, що й status.json зі збирача (.github/scripts/svitlo.mjs) */
+const grpOf = (g, st) => st === 'grid' || st === 'charging' ? 'on' : st === 'battery' || st === 'off' ? 'off' : g;
 const tsOf = v => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : null; };
 function groupOf(s) {
   /* як у бота OkLand (sections_on): світло є, коли секція в стані grid або charging (батареї заряджаються від мережі) */
@@ -51,10 +52,9 @@ function fromLive(j) {
       const sec = { id: x.id, building: String(b.name || ''), name: String(x.name || ''), state: String(x.state || 'no_data'), inverters };
       sec.group = groupOf(sec);
       const bats = inverters.map(i => i.battery).filter(v => v != null); sec.battery = bats.length ? Math.min(...bats) : null;
-      /* з якого часу поточний стан: з історії, якщо вона з ним збігається, інакше — з інверторів */
-      const ev = ((hist && hist.events) || {})[x.id] || [], last = ev[ev.length - 1];
-      const invSince = Math.max(0, ...inverters.map(i => i.since || 0));
-      sec.since = last && last[1] === sec.group && last[2] === sec.state ? last[0] : invSince || Date.now();
+      /* час зміни стану від OkLand — лише з інверторів у тому самому стані (порожній, якщо OkLand його не дав) */
+      const same = inverters.filter(i => i.state === sec.state && i.since);
+      sec.since = same.length ? Math.max(...same.map(i => i.since)) : null;
       out.push(sec);
     }
   }
@@ -72,7 +72,7 @@ async function load(force) {
     if (!g && !l) return null;
     const out = { events: {} }, ids = new Set([...Object.keys((g && g.events) || {}), ...Object.keys((l && l.events) || {})]);
     for (const id of ids) {
-      const all = [...(((g && g.events) || {})[id] || []), ...(((l && l.events) || {})[id] || [])].sort((a, b) => a[0] - b[0]);
+      const all = [...(((g && g.events) || {})[id] || []), ...(((l && l.events) || {})[id] || [])].map(e => [e[0], grpOf(e[1], e[2]), e[2]]).sort((a, b) => a[0] - b[0]);
       out.events[id] = all.filter((e, i) => i === 0 || e[1] !== all[i - 1][1] || e[2] !== all[i - 1][2]);
     }
     return out;
@@ -106,8 +106,21 @@ function eventsOf(sec) {
   const ev = (((hist && hist.events) || {})[sec] || []).slice();
   const cur = status && (status.sections || []).find(x => x.id === Number(sec));
   const last = ev[ev.length - 1];
-  if (cur && cur.since && (!last || last[1] !== cur.group || last[2] !== cur.state) && (!last || cur.since > last[0])) ev.push([cur.since, cur.group, cur.state]);
+  if (cur && (!last || last[1] !== cur.group || last[2] !== cur.state)) {
+    /* історія ще не встигла записати зміну: час від OkLand, інакше — момент перевірки (не «зараз», щоб не скидався) */
+    const t = cur.since && (!last || cur.since > last[0]) ? cur.since : Math.max(last ? last[0] + 1 : 0, status.fetched || 0);
+    if (t) ev.push([t, cur.group, cur.state]);
+  }
   return ev;
+}
+/* коли почався поточний період «світло є» / «світла немає» (зміна grid↔charging його не перериває).
+   exact = false, якщо період почався ще до початку записів — тоді це «щонайменше з». */
+function runStart(sec) {
+  const ev = eventsOf(sec), cur = status && (status.sections || []).find(x => x.id === Number(sec));
+  if (!ev.length || !cur) return null;
+  let i = ev.length - 1; const g = ev[i][1];
+  while (i > 0 && ev[i - 1][1] === g) i--;
+  return { t: ev[i][0], exact: i > 0 };
 }
 /* відрізки стану секції за [from, to): з подій history.events[sec] = [[t, group, state], ...] */
 function segments(sec, from, to) {
@@ -127,7 +140,7 @@ function render() {
   const s = secs.find(x => x.id === Number(c.sec)) || secs[0];
   if (!s) { $('#app').innerHTML = '<div class="box muted">Секцій у даних немає.</div>'; return; }
   $('#place').textContent = `${s.building} · ${s.name}`;
-  const k = kind(s.group, s.state), g = G[k];
+  const k = kind(s.group, s.state), g = G[k], run = runStart(s.id);
   const stale = status.fetched && Date.now() - status.fetched > 30 * 60e3;
   const bars = [...s.inverters].sort((a, b) => role(a).n - role(b).n).map(i => {
     const r = role(i), bc = i.battery == null ? '' : i.battery <= 20 ? 'var(--off)' : i.battery <= 50 ? 'var(--bat)' : 'var(--on)';
@@ -140,8 +153,8 @@ function render() {
     <div class="orb">${svg(g.ic)}</div>
     <h2>${g.t}</h2>
     ${k === 'battery' ? '<div class="sub">секція працює від батарей</div>' : ''}
-    <div class="dur" id="dur">${s.since ? (k === 'on' ? 'вже ' : '') + dur(Date.now() - s.since) : ''}</div>
-    <div class="sub">${s.since ? 'з ' + when(s.since) : ''}</div>
+    <div class="dur" id="dur">${run ? (run.exact ? '' : 'понад ') + dur(Date.now() - run.t) : ''}</div>
+    <div class="sub">${run ? (run.exact ? 'з ' : 'щонайменше з ') + when(run.t) : ''}</div>
     ${bars}
     <button class="bigbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити дані</button>
     <div class="upd" id="updAt">${updText()}</div>
@@ -186,7 +199,7 @@ function render() {
   $('#app').innerHTML = h;
   paintPush();
   clearInterval(tick);
-  tick = setInterval(() => { const d = $('#dur'); if (d && s.since) d.textContent = (k === 'on' ? 'вже ' : '') + dur(Date.now() - s.since); const u = $('#updAt'); if (u) u.textContent = updText(); }, 30e3);
+  tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); }, 30e3);
 }
 
 /* ---------- пуші: підписка на посередника (він щохвилини перевіряє OkLand і сам надсилає сповіщення) ---------- */

@@ -110,7 +110,7 @@ async function main() {
     const last = ev[ev.length - 1];
     if (!last || last[1] !== s.group || last[2] !== s.state) {
       // час зміни: з інвертора (точніше за наш опит), якщо він новіший за попередню подію
-      const since = Math.max(0, ...s.inverters.map(i => i.since || 0));
+      const since = Math.max(0, ...s.inverters.filter(i => i.state === s.state).map(i => i.since || 0));   // лише інвертори в тому ж стані
       const t = since && since <= NOW && (!last || since > last[0]) ? since : NOW;
       ev.push([t, s.group, s.state]);
     }

@@ -94,7 +94,7 @@ export async function tick(env, now = Date.now()) {
   for (const s of secs) {
     const k = String(s.id), ev = st.events[k] ||= [], last = ev[ev.length - 1];
     if (!last || last[1] !== s.group || last[2] !== s.state) {
-      const since = Math.max(0, ...s.inverters.map(i => i.since || 0));
+      const since = Math.max(0, ...s.inverters.filter(i => i.state === s.state).map(i => i.since || 0));   // лише інвертори в тому ж стані
       ev.push([since && since <= now && (!last || since > last[0]) ? since : now, s.group, s.state]); dirty = true;
     }
     while (ev.length > 1 && ev[1][0] < now - KEEP) { ev.shift(); dirty = true; }
