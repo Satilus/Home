@@ -12,7 +12,7 @@
 <link rel="manifest" href="svitlo.webmanifest">
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#E0261C">
-<script src="shared.js?v=45"></script>
+<script src="shared.js?v=46"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -55,6 +55,16 @@ h2.sec{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:26px 2px 10px
 .bigbtn:active{transform:scale(.97)}
 .bigbtn.spin{opacity:.75}.bigbtn.spin svg{animation:spin .8s linear infinite}
 .upd{font-size:13px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
+.tabs{margin:-4px 0 14px}
+.dhead{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.qbadge{flex:none;min-width:64px;height:64px;padding:0 10px;border-radius:18px;background:var(--tint);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:22px;line-height:1}
+.qbadge small{font-size:10px;font-weight:700;opacity:.85;margin-top:3px}
+.dnext{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:4px 0 2px}
+.slots{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.slot{padding:7px 11px;border-radius:12px;background:color-mix(in srgb,var(--off) 14%,transparent);color:var(--off);font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
+.slot.past{opacity:.45;text-decoration:line-through}
+.slot.cur{background:var(--off);color:#fff}
+.tl .track .nowln{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);border-radius:1px}
 .warn{margin-top:12px;font-size:13px;font-weight:600;color:var(--off)}
 /* інвертори */
 .inv{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:.5px solid var(--sep)}
@@ -104,8 +114,8 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=45">
-<script src="motion.js?v=45" defer></script>
+<link rel="stylesheet" href="glass.css?v=46">
+<script src="motion.js?v=46" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -113,9 +123,10 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
     <div><div class="eyebrow" id="place">ЖК Окланд</div><h1>Світло</h1></div>
     <div><button class="iconbtn" id="refresh" aria-label="Оновити"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg></button></div>
   </header>
+  <div class="seg tabs" role="tablist" aria-label="Розділ" id="tabs"><button role="tab" data-tab="now" aria-pressed="true">Зараз</button><button role="tab" data-tab="dtek" aria-pressed="false">Графік ДТЕК</button></div>
   <div id="app" aria-live="polite"><div class="skel"></div><div class="skel"></div></div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo.js?v=45"></script>
+<script src="svitlo.js?v=46"></script>
 </body>
 </html>
