@@ -29,6 +29,7 @@ const hm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.
 const dayStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const DAYS = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 const when = t => { const ds = dayStart(Date.now()), d = dayStart(t); return (d === ds ? 'сьогодні' : d === ds - 864e5 ? 'вчора' : DAYS[new Date(t).getDay()] + ' ' + new Date(t).getDate() + '.' + pad(new Date(t).getMonth() + 1)) + ' ' + hm(t); };
+const clock = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return (h ? h + ':' + pad(m) : m) + ':' + pad(x); };
 const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 10 || b >= 20) ? few : many; };
 const dur = ms => { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d} д${h % 24 ? ' ' + (h % 24) + ' год' : ''}` : h ? `${h} год${m % 60 ? ' ' + (m % 60) + ' хв' : ''}` : `${m} хв`; };
 const hrs = ms => { const h = ms / 36e5; return h < 10 ? h.toFixed(1).replace('.', ',') : String(Math.round(h)); };
@@ -113,6 +114,24 @@ function segments(sec, from, to) { return SC.segments(eventsOf(sec), from, to); 
 
 const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? 'щойно' : m < 60 ? m + ' хв тому' : dur(Date.now() - t) + ' тому'; };
 const updText = () => status && status.fetched ? `${status.live ? 'Оновлено наживо з OkLand' : 'Остання перевірка'}: ${when(status.fetched)} · ${ago(status.fetched)}` : 'Ще не перевірялося';
+/* ---------- головний індикатор: кільце + анімована іконка для кожного стану ---------- */
+const IND = {
+  on: `<svg viewBox="0 0 64 64" aria-hidden="true"><g class="i-rays" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M32 4v6"/><path d="M12.2 12.2l4.2 4.2"/><path d="M51.8 12.2l-4.2 4.2"/><path d="M4 31h6"/><path d="M54 31h6"/></g><path class="i-bulb" d="M32 16a14 14 0 0 0-8.4 25.2c1.6 1.2 2.4 2.8 2.4 4.8v1h12v-1c0-2 .8-3.6 2.4-4.8A14 14 0 0 0 32 16z" fill="currentColor"/><path d="M27 52h10M28.5 57h7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`,
+  battery: p => `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="20" width="44" height="24" rx="6" fill="none" stroke="currentColor" stroke-width="3.5"/><rect x="54" y="27" width="4" height="10" rx="2" fill="currentColor"/><rect class="i-fill" x="13" y="25" width="${Math.max(2, Math.round(34 * p / 100))}" height="14" rx="3" fill="currentColor"/><path class="i-bolt" d="M33 22l-7 11h6l-2 9 8-12h-6l1-8z" fill="var(--c)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+  off: `<svg viewBox="0 0 64 64" aria-hidden="true"><path class="i-bulb" d="M32 16a14 14 0 0 0-8.4 25.2c1.6 1.2 2.4 2.8 2.4 4.8v1h12v-1c0-2 .8-3.6 2.4-4.8A14 14 0 0 0 32 16z" fill="none" stroke="currentColor" stroke-width="3.5"/><path d="M27 52h10M28.5 57h7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M12 10l40 44" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>`,
+  unk: `<svg viewBox="0 0 64 64" aria-hidden="true"><g fill="currentColor"><circle class="i-d1" cx="18" cy="32" r="5"/><circle class="i-d2" cx="32" cy="32" r="5"/><circle class="i-d3" cx="46" cy="32" r="5"/></g></svg>`
+};
+function indicator(k, s) {
+  const m = s.inverters.find(i => /опален|вода/i.test(i.name)) || s.inverters.filter(i => i.battery != null).sort((a, b) => a.battery - b.battery)[0];
+  const pct = k === 'on' ? 100 : k === 'unk' ? 30 : m && m.battery != null ? m.battery : 0;
+  const icon = k === 'battery' ? IND.battery(pct) : IND[k];
+  return `<div class="ind k-${k}" role="img" aria-label="${G[k].t}">
+    <svg class="ind-ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="trk" cx="60" cy="60" r="54"/><circle class="val" cx="60" cy="60" r="54" pathLength="100" style="stroke-dasharray:${pct} 100"/>${k === 'on' ? '<circle class="sweep" cx="60" cy="60" r="54" pathLength="100"/>' : ''}</svg>
+    <div class="ind-core">${icon}</div>
+    ${k === 'battery' || k === 'off' ? `<div class="ind-pct">${pct}%</div>` : ''}
+  </div>`;
+}
+
 /* ---------- «Останні зміни»: вертикальна стрічка часу ---------- */
 const CH = { on: 'Світло з\'явилося', battery: 'Світло зникло', off: 'Живлення зникло', unk: 'Немає даних' };
 function dayLabel(t) { const ds = dayStart(Date.now()), d = dayStart(t); return d === ds ? 'Сьогодні' : d === ds - 864e5 ? 'Вчора' : DAYS[new Date(t).getDay()] + ', ' + new Date(t).getDate() + '.' + pad(new Date(t).getMonth() + 1); }
@@ -176,12 +195,11 @@ function render() {
   }).join('');
 
   let h = `<div class="box now" data-g="${s.group}" style="--c:${g.c}">
-    <div class="orb">${svg(g.ic)}</div>
+    ${indicator(k, s)}
     <h2>${g.t}</h2>
     ${k === 'battery' ? '<div class="sub">секція працює від батарей</div>' : ''}
     <div class="dur" id="dur">${run ? (run.exact ? '' : 'понад ') + dur(Date.now() - run.t) : ''}</div>
     <div class="sub">${run ? (run.exact ? 'з ' : 'щонайменше з ') + when(run.t) : ''}</div>
-    ${dtekPillHtml()}
     ${bars}
     <button class="bigbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити дані</button>
     <div class="upd" id="updAt">${updText()}</div>
@@ -217,10 +235,10 @@ function render() {
 
   $('#app').innerHTML = h;
   clearInterval(tick);
-  tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); const dp = $('#dpill'); if (dp) { const q = dtekPillText(); if (q) { dp.className = 'dpill ' + q.cls; dp.querySelector('span').textContent = q.t; } } const ld = $('#liveDur'); if (ld && recent.length) { const p = recent[0]; ld.textContent = (p.exact ? '' : '≥ ') + dur(Date.now() - p.s); } }, 30e3);
+  tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); const ld = $('#liveDur'); if (ld && recent.length) { const p = recent[0]; ld.textContent = (p.exact ? '' : '≥ ') + dur(Date.now() - p.s); } }, 30e3);
 }
 
-/* ---------- лічильник за графіком ДТЕК (плашка в головній картці) ---------- */
+/* ---------- відключення за графіком ДТЕК як суцільні проміжки (для таймера) ---------- */
 function dtekIntervals() {
   const sc = (dtekData && dtekData.success && dtekData.schedule) || {}, outs = [];
   for (const k of ['today', 'tomorrow']) {
@@ -233,22 +251,7 @@ function dtekIntervals() {
   for (const o of outs) { const l = merged[merged.length - 1]; if (l && o.s <= l.e) l.e = Math.max(l.e, o.e); else merged.push({ ...o }); }
   return { outs: merged, emergency: sc.today && sc.today.status === 'EmergencyShutdowns' };
 }
-function dtekPillText() {
-  if (!dtekData || !dtekData.success) return '';
-  const { outs, emergency } = dtekIntervals(), now = Date.now();
-  if (emergency) return { cls: 'warn', t: 'ДТЕК: екстрені відключення — графік не діє' };
-  const cur = outs.find(o => o.s <= now && now < o.e), next = outs.find(o => o.s > now);
-  const at = t => (dayStart(t) !== dayStart(now) ? 'завтра о ' : 'о ') + hm(t);
-  if (cur) return { cls: 'off', t: `Увімкнення за графіком через ${dur(cur.e - now)} · ${at(cur.e)}` };
-  if (next) return { cls: next.s - now < 3600e3 ? 'soon' : '', t: `Відключення за графіком через ${dur(next.s - now)} · ${at(next.s)}` };
-  return { cls: 'ok', t: 'За графіком ДТЕК відключень більше не заплановано' };
-}
-function dtekPillHtml() {
-  const p = dtekPillText(); if (!p) return '';
-  return `<button class="dpill ${p.cls}" id="dpill" aria-label="${esc(p.t)}. Відкрити графік ДТЕК"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span>${esc(p.t)}</span></button>`;
-}
-
-/* ---------- вкладка «Графік ДТЕК» (YASNO через посередника /dtek) ---------- */
+/* ---------- вкладка «Графік» (YASNO через посередника /dtek) ---------- */
 const mm = m => pad(Math.floor(m / 60) % 24 === 0 && m >= 1440 ? 24 : Math.floor(m / 60)) + ':' + pad(m % 60);
 const DST = {
   ScheduleApplies: 'Діє графік відключень',
@@ -264,7 +267,7 @@ async function loadDtek(force) {
     if (j && j.success) { dtekData = j; cache.set('dtek', j); }
     else if (!dtekData) dtekData = j;
   } catch (e) {}
-  if (tab === 'dtek') renderDtek(); else if (tab === 'now' && status) render();
+  if (tab === 'dtek') renderDtek();
 }
 function dayStartOf(day) { const d = new Date(day.date); return Number.isFinite(d.getTime()) ? dayStart(d.getTime()) : null; }
 function renderDtek() {
@@ -277,15 +280,15 @@ function renderDtek() {
   const outs = [];
   for (const x of days) { const d0 = dayStartOf(x.day); if (d0 == null) continue; for (const sl of x.day.slots || []) if (sl.type === 'Definite') outs.push({ s: d0 + sl.start * 60e3, e: d0 + sl.end * 60e3 }); }
   outs.sort((a, b) => a.s - b.s);
-  const cur = outs.find(o => o.s <= now && now < o.e), next = outs.find(o => o.s > now);
-  const td = sc.today, emergency = td && td.status === 'EmergencyShutdowns';
+  const td = sc.today, iv = dtekIntervals(), cur = iv.outs.find(o => o.s <= now && now < o.e), next = iv.outs.find(o => o.s > now);
+  const at = t => (dayStart(t) !== dayStart(now) ? 'завтра о ' : 'о ') + hm(t);
   let head;
-  if (emergency) head = `<div class="dnext" style="color:var(--off)">Екстрені відключення</div><div class="sub muted">Графік зараз не діє — світло можуть вимикати поза ним</div>`;
-  else if (cur) head = `<div class="dnext" style="color:var(--off)">За графіком зараз відключення</div><div class="sub muted">до ${hm(cur.e)} · ще ${dur(cur.e - now)}</div>`;
-  else if (next) head = `<div class="dnext">Наступне відключення о ${hm(next.s)}</div><div class="sub muted">${dayStart(next.s) !== dayStart(now) ? 'завтра · ' : ''}через ${dur(next.s - now)} · до ${hm(next.e)}</div>`;
+  if (iv.emergency) head = `<div class="dtimer warn"><div class="dt-l">Екстрені відключення</div><div class="dt-s">Графік зараз не діє — світло можуть вимикати поза ним</div></div>`;
+  else if (cur) head = `<div class="dtimer on" data-to="${cur.e}"><div class="dt-l">До увімкнення за графіком</div><div class="dt-v" id="dtv">${clock(cur.e - now)}</div><div class="dt-s">${at(cur.e)}</div></div>`;
+  else if (next) head = `<div class="dtimer${next.s - now < 3600e3 ? ' soon' : ''}" data-to="${next.s}"><div class="dt-l">До відключення за графіком</div><div class="dt-v" id="dtv">${clock(next.s - now)}</div><div class="dt-s">${at(next.s)} · до ${hm(next.e)}</div></div>`;
   else {
     const hadToday = outs.some(o => dayStart(o.s) === dayStart(now));
-    head = `<div class="dnext" style="color:var(--on)">${hadToday ? 'До кінця дня відключень за графіком немає' : 'Відключень за графіком не заплановано'}</div><div class="sub muted">${sc.tomorrow && sc.tomorrow.status === 'WaitingForSchedule' ? 'Графік на завтра ще не опубліковано' : td ? esc(DST[td.status] || '') : ''}</div>`;
+    head = `<div class="dtimer ok"><div class="dt-l">${hadToday ? 'До кінця дня відключень за графіком немає' : 'Відключень за графіком не заплановано'}</div><div class="dt-s">${sc.tomorrow && sc.tomorrow.status === 'WaitingForSchedule' ? 'Графік на завтра ще не опубліковано' : td ? esc(DST[td.status] || '') : ''}</div></div>`;
   }
   let h = `<div class="box"><div class="dhead"><div class="qbadge">${esc(d.group)}<small>ЧЕРГА</small></div><div><b>${esc(d.address || '')}</b><div class="sub muted" style="font-size:12px">${esc(d.source || 'YASNO / ДТЕК')}</div></div></div>${head}</div>`;
   /* погодинна таблиця на вибрану добу (як у ДТЕК): дві колонки 00–12 і 12–24, половинки годин */
@@ -314,9 +317,17 @@ function renderDtek() {
     h += '</div>';
   }
   if (!days.length) h += '<div class="box muted">Графік на найближчі дні ще не опубліковано.</div>';
-  h += `<p class="note">Це прогноз ДТЕК за графіком; фактичний стан секції — на вкладці «Зараз».<br>${sc.updatedOn ? 'ДТЕК оновив графік: ' + when(Date.parse(sc.updatedOn)) + '. ' : ''}Перевірено: ${d.fetched ? when(d.fetched) : '—'}.</p>`;
+  h += `<p class="note">Це прогноз ДТЕК за графіком; фактичний стан секції — на вкладці «Моніторинг».<br>${sc.updatedOn ? 'ДТЕК оновив графік: ' + when(Date.parse(sc.updatedOn)) + '. ' : ''}Перевірено: ${d.fetched ? when(d.fetched) : '—'}.</p>`;
   $('#app').innerHTML = h;
-  clearInterval(tick); tick = setInterval(() => { if (tab === 'dtek') renderDtek(); }, 60e3);
+  clearInterval(tick);
+  let n = 0;
+  tick = setInterval(() => {
+    if (tab !== 'dtek') return;
+    const box = document.querySelector('.dtimer[data-to]'), v = $('#dtv');
+    const left = box ? Number(box.dataset.to) - Date.now() : 0;
+    if (++n >= 60 || (box && left <= 0)) { renderDtek(); return; }
+    if (v) v.textContent = clock(left);
+  }, 1000);
 }
 
 /* ---------- пуші: підписка на посередника (він щохвилини перевіряє OkLand і сам надсилає сповіщення) ---------- */
@@ -369,7 +380,6 @@ async function paintPush() {
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }
 
 document.addEventListener('click', async e => {
-  if (e.target.closest('#dpill')) { tab = 'dtek'; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); render(); loadDtek(); scrollTo({ top: 0 }); return; }
   if (e.target.closest('#settingsBtn')) { prevTab = tab; tab = 'settings'; window.TyuSound && TyuSound.play('tick'); render(); scrollTo({ top: 0 }); return; }
   if (e.target.closest('#backBtn')) { tab = prevTab || 'now'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
   const dd = e.target.closest('[data-dday]'); if (dd) { dday = dd.dataset.dday; window.TyuSound && TyuSound.play('tick'); renderDtek(); return; }
