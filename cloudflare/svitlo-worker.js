@@ -1,7 +1,8 @@
 // «Тю і де світло?» — Cloudflare Worker «home» (https://home.gfatalll.workers.dev).
 // 1) GET /status   — живий стан світла з кабінету мешканця OkLand для svitlo.html (немає CORS у OkLand).
 // 2) щохвилини (Cron Trigger) — перевіряє OkLand, веде історію змін і одразу надсилає web-push підписаним пристроям.
-// 3) GET /history  — історія змін усіх секцій; GET /vapid — публічний ключ для підписки;
+// 3) GET /dtek — графік відключень ДТЕК (YASNO) для черги будинку (черга визначається за адресою, кеш у KV);
+//    GET /history  — історія змін усіх секцій; GET /vapid — публічний ключ для підписки;
 //    POST /subscribe, POST /unsubscribe — підписка пристрою (з його секцією й порогом заряду).
 // Сховище — KV «svitlo» (прив'язка SV): vapid (ключі, створюються тут же, при першому зверненні),
 // state (історія й останні стани), push (підписки). Ключів і паролів у коді немає.
@@ -27,6 +28,7 @@ export default {
         const st = env.SV ? await env.SV.get('state', { type: 'json' }) : null;
         return json({ success: true, events: (st && st.events) || {}, checked: (st && st.checked) || null }, 200, cors);
       }
+      if (req.method === 'GET' && path === '/dtek') return await dtek(env, ctx, cors, new URL(req.url).searchParams.has('fresh'));
       if (req.method === 'GET' && path === '/vapid') return json({ pub: (await vapidKeys(env)).pub }, 200, cors);
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
       if (req.method === 'POST' && path === '/unsubscribe') return await unsubscribe(req, env, cors);
@@ -130,6 +132,36 @@ export async function tick(env, now = Date.now()) {
   }
   if (pdirty) { P.subs = P.subs.filter(x => !x.dead); await env.SV.put('push', JSON.stringify(P)); }
   return { changed: changed.length, sent };
+}
+
+/* ---------- графік ДТЕК (YASNO: регіон 25 — Київ, оператор 902 — ДТЕК Київські електромережі) ---------- */
+const YA = 'https://app.yasno.ua/api/blackout-service/public/shutdowns';
+const ADDR = { street: 'Повітряних Сил', streetRe: /повітрян\S*\s+сил/i, house: '56' };
+const yj = async u => { const r = await fetch(u, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (iPhone; tyu-i-de-svitlo)' } }); if (!r.ok) throw new Error('YASNO HTTP ' + r.status); return r.json(); };
+async function lookupGroup() {
+  const streets = await yj(`${YA}/addresses/v2/streets?regionId=25&dsoId=902&query=${encodeURIComponent(ADDR.street)}`);
+  const street = (streets || []).find(x => ADDR.streetRe.test(x.value));
+  if (!street) throw new Error('вулицю не знайдено: ' + JSON.stringify((streets || []).slice(0, 5).map(x => x.value)));
+  const houses = await yj(`${YA}/addresses/v2/houses?regionId=25&streetId=${street.id}&dsoId=902&query=${encodeURIComponent(ADDR.house)}`);
+  const house = (houses || []).find(x => String(x.value).trim() === ADDR.house);
+  if (!house) throw new Error('будинок не знайдено: ' + JSON.stringify((houses || []).slice(0, 8).map(x => x.value)));
+  const g = await yj(`${YA}/addresses/v2/group?regionId=25&streetId=${street.id}&houseId=${house.id}&dsoId=902`);
+  if (g == null || g.group == null || g.subgroup == null) throw new Error('черга невідома');
+  return { group: `${g.group}.${g.subgroup}`, address: `${street.value}, ${house.value}`, at: Date.now() };
+}
+async function dtek(env, ctx, cors, fresh) {
+  const cache = caches.default, key = new Request('https://svitlo.cache/dtek');
+  if (!fresh) { const hit = await cache.match(key); if (hit) { const o = new Response(hit.body, hit); for (const [k, v] of Object.entries(cors)) o.headers.set(k, v); o.headers.set('Cache-Control', 'no-store'); return o; } }
+  let g = env.SV ? await env.SV.get('dtekGroup', { type: 'json' }) : null;
+  if (!g || fresh || Date.now() - g.at > 7 * 864e5) {
+    try { g = await lookupGroup(); if (env.SV) ctx.waitUntil(env.SV.put('dtekGroup', JSON.stringify(g))); }
+    catch (e) { if (!g) return json({ success: false, error: String(e.message || e).slice(0, 300) }, 502, cors); }
+  }
+  let all;
+  try { all = await yj(`${YA}/regions/25/dsos/902/planned-outages`); } catch (e) { return json({ success: false, error: String(e.message || e), group: g.group, address: g.address }, 502, cors); }
+  const body = JSON.stringify({ success: true, group: g.group, address: g.address, source: 'YASNO / ДТЕК Київські електромережі', fetched: Date.now(), schedule: (all && all[g.group]) || null });
+  ctx.waitUntil(cache.put(key, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'max-age=300' } })));
+  return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
 /* ---------- підписки ---------- */
