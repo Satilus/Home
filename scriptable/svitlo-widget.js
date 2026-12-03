@@ -1,6 +1,6 @@
-// «Світло» — віджет для Scriptable (iPhone). Чи є світло в секції ЖК Окланд.
-// Встановлення: Scriptable → «+» → вставити цей код → назвати «Світло».
-// Головний екран: утримати → «+» → Scriptable → вибрати розмір → Script: «Світло».
+// «Тю і де світло?» — віджет для Scriptable (iPhone). Чи є світло в секції ЖК Окланд.
+// Встановлення: Scriptable → «+» → вставити цей код → назвати «Тю і де світло?».
+// Головний екран: утримати → «+» → Scriptable → вибрати розмір → Script: «Тю і де світло?».
 // Parameter віджета — номер секції з API (за замовчуванням 2 = Будинок 56 · Секція 3).
 // Підтримує малий і середній віджет та віджети екрана блокування.
 
@@ -24,9 +24,10 @@ async function getSection() {
     if (!s) throw new Error('секцію не знайдено');
     const ib = ((j.inverters || {}).buildings || []).find(x => x.building === b.building);
     const inv = ((ib && ib.sections || []).find(x => x.id === SEC) || {}).inverters || [];
-    const bats = inv.map(i => i.battery_percent).filter(x => typeof x === 'number');
+    const main = inv.find(i => /опален|вода/i.test(i.name || '')) || inv[0] || {};
+    const bats = typeof main.battery_percent === 'number' ? [main.battery_percent] : [];
     const since = Math.max(0, ...inv.map(i => Date.parse(i.since || '') || 0));
-    const out = { place: `${b.name.replace('Будинок ', 'Буд. ')} · ${s.name.replace('Секція ', 'С')}`, kind: kindOf(s.state, inv.some(i => i.has_power)), battery: bats.length ? Math.min(...bats) : null, since: since || null, left: ((inv.filter(i => typeof i.battery_percent === 'number').sort((a, b) => a.battery_percent - b.battery_percent)[0]) || {}).to_empty_text || '', at: Date.now() };
+    const out = { place: `${b.name.replace('Будинок ', 'Буд. ')} · ${s.name.replace('Секція ', 'С')}`, kind: kindOf(s.state, inv.some(i => i.has_power)), battery: bats.length ? Math.min(...bats) : null, since: since || null, left: main.to_empty_text || '', at: Date.now() };
     fm.writeString(cachePath, JSON.stringify(out));
     return out;
   } catch (e) {

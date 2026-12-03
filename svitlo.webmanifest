@@ -1,7 +1,7 @@
 {
  "id": "./svitlo.html",
- "name": "Світло",
- "short_name": "Світло",
+ "name": "Тю і де світло?",
+ "short_name": "Тю і де світло?",
  "description": "Чи є світло в моїй секції ЖК Окланд",
  "lang": "uk",
  "start_url": "./svitlo.html",

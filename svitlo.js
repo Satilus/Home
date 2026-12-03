@@ -17,6 +17,8 @@ const G = {
   unk: { c: 'var(--unk)', t: 'Немає даних', ic: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01"/>' }
 };
 const kind = (group, state) => group === 'on' ? 'on' : group === 'off' ? (state === 'off' ? 'off' : 'battery') : 'unk';
+/* призначення інвертора за назвою: «опалення + вода» — аварійне живлення всієї секції; «Інвертор N.N» — ліфт і відеоспостереження */
+const role = i => /опален|вода/i.test(i.name) ? { n: 1, t: 'Аварійне живлення секції' } : /інвертор\s*\d/i.test(i.name) ? { n: 2, t: 'Ліфт і відеоспостереження' } : { n: 3, t: i.name };
 const svg = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 
 const pad = n => String(n).padStart(2, '0');
@@ -63,10 +65,12 @@ function render() {
   $('#place').textContent = `${s.building} · ${s.name}`;
   const k = kind(s.group, s.state), g = G[k];
   const stale = status.fetched && Date.now() - status.fetched > 30 * 60e3;
-  /* найслабший інвертор секції — від нього залежить, скільки ще протримається */
-  const weak = s.inverters.filter(i => i.battery != null).sort((a, b) => a.battery - b.battery)[0];
-  const bat = weak ? weak.battery : null, left = weak && weak.toEmpty, full = weak && weak.toFull;
-  const bc = bat == null ? '' : bat <= 20 ? 'var(--off)' : bat <= 50 ? 'var(--bat)' : 'var(--on)';
+  const bars = [...s.inverters].sort((a, b) => role(a).n - role(b).n).map(i => {
+    const r = role(i), bc = i.battery == null ? '' : i.battery <= 20 ? 'var(--off)' : i.battery <= 50 ? 'var(--bat)' : 'var(--on)';
+    const tail = i.power ? (i.toFull && i.battery < 100 ? 'до повного ≈ ' + i.toFull : 'від мережі') : (i.toEmpty ? 'вистачить ≈ ' + i.toEmpty : '');
+    return `<div class="bat"><div class="row"><span>${esc(r.t)}</span><span>${i.battery != null ? i.battery + '%' : '—'}</span></div><div class="bar"><i style="width:${Math.max(2, i.battery || 0)}%;--bc:${bc}"></i></div>
+      <div class="bsub">${esc([i.name, i.load && 'навантаження ' + i.load, tail].filter(Boolean).join(' · '))}</div></div>`;
+  }).join('');
 
   let h = `<div class="box now" data-g="${s.group}" style="--c:${g.c}">
     <div class="orb">${svg(g.ic)}</div>
@@ -74,18 +78,10 @@ function render() {
     ${k === 'battery' ? '<div class="sub">секція працює від батарей</div>' : ''}
     <div class="dur" id="dur">${s.since ? (k === 'on' ? 'вже ' : '') + dur(Date.now() - s.since) : ''}</div>
     <div class="sub">${s.since ? 'з ' + when(s.since) : ''}</div>
-    ${bat != null ? `<div class="bat"><div class="row"><span>Заряд${s.inverters.length > 1 ? ' · ' + esc(weak.name) : ' батарей'}</span><span>${bat}%</span></div><div class="bar"><i style="width:${Math.max(2, bat)}%;--bc:${bc}"></i></div>
-      <div class="sub" style="text-align:center;margin-top:8px">${k !== 'on' && left ? 'вистачить ще ≈ ' + esc(left) : k === 'on' && full && bat < 100 ? 'до повного заряду ≈ ' + esc(full) : ''}</div></div>` : ''}
+    ${bars}
     ${stale ? `<div class="warn">Дані застарілі: остання перевірка ${when(status.fetched)}</div>` : ''}
     ${status.error && status.errorAt > (status.fetched || 0) ? `<div class="warn">Кабінет OkLand не відповідає (${esc(status.error)})</div>` : ''}
   </div>`;
-
-  if (s.inverters.length) {
-    h += `<h2 class="sec">Інвертори</h2><div class="box">${s.inverters.map(i => {
-      const ik = i.power ? 'on' : i.state === 'battery' ? 'battery' : i.state === 'off' ? 'off' : 'unk';
-      return `<div class="inv" style="--c:${G[ik].c}"><div class="ic">${svg(G[ik].ic)}</div><div class="bd"><b>${esc(i.name)}</b><small>${esc([i.power ? 'від мережі' : ik === 'battery' ? 'від батарей' : G[ik].t.toLowerCase(), i.load && 'навантаження ' + i.load, i.power ? (i.toFull && 'заряд ≈ ' + i.toFull) : (i.toEmpty && 'вистачить ≈ ' + i.toEmpty)].filter(Boolean).join(' · '))}</small></div>${i.battery != null ? `<div class="pct">${i.battery}%</div>` : ''}</div>`;
-    }).join('')}</div>`;
-  }
 
   /* статистика й графік */
   const now = Date.now(), from = dayStart(now) - (range - 1) * 864e5;

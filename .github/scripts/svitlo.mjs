@@ -144,9 +144,9 @@ async function main() {
           const off = hist.lastOff[key];
           msgs.push({ title: '💡 Світло з\'явилося', body: place + (off && s.since > off ? ' · не було ' + fmtDur(s.since - off) : ''), tag: 'svitlo-' + key });
         } else {
-          const weak = s.inverters.filter(i => i.battery != null).sort((a, b) => a.battery - b.battery)[0];
-          const left = weak && weak.toEmpty;
-          const how = s.state === 'battery' ? 'на батареях' + (s.battery != null ? ' ' + s.battery + '%' : '') + (left ? ', вистачить ≈ ' + left : '') : 'живлення немає';
+          const main = s.inverters.find(i => /опален|вода/i.test(i.name)) || s.inverters[0];
+          const left = main && main.toEmpty, mb = main && main.battery != null ? main.battery : s.battery;
+          const how = s.state === 'battery' ? 'на батареях' + (mb != null ? ' ' + mb + '%' : '') + (left ? ', вистачить ≈ ' + left : '') : 'живлення немає';
           msgs.push({ title: '🔋 Світло зникло', body: `${place} · ${how}`, tag: 'svitlo-' + key });
         }
       }
