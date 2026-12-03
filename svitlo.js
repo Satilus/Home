@@ -63,9 +63,9 @@ function render() {
   $('#place').textContent = `${s.building} · ${s.name}`;
   const k = kind(s.group, s.state), g = G[k];
   const stale = status.fetched && Date.now() - status.fetched > 30 * 60e3;
-  const bats = s.inverters.map(i => i.battery).filter(x => x != null);
-  const bat = bats.length ? Math.min(...bats) : null;
-  const left = s.inverters.map(i => i.toEmpty).filter(Boolean)[0], full = s.inverters.map(i => i.toFull).filter(Boolean)[0];
+  /* найслабший інвертор секції — від нього залежить, скільки ще протримається */
+  const weak = s.inverters.filter(i => i.battery != null).sort((a, b) => a.battery - b.battery)[0];
+  const bat = weak ? weak.battery : null, left = weak && weak.toEmpty, full = weak && weak.toFull;
   const bc = bat == null ? '' : bat <= 20 ? 'var(--off)' : bat <= 50 ? 'var(--bat)' : 'var(--on)';
 
   let h = `<div class="box now" data-g="${s.group}" style="--c:${g.c}">
@@ -74,7 +74,7 @@ function render() {
     ${k === 'battery' ? '<div class="sub">секція працює від батарей</div>' : ''}
     <div class="dur" id="dur">${s.since ? (k === 'on' ? 'вже ' : '') + dur(Date.now() - s.since) : ''}</div>
     <div class="sub">${s.since ? 'з ' + when(s.since) : ''}</div>
-    ${bat != null ? `<div class="bat"><div class="row"><span>Заряд батарей</span><span>${bat}%</span></div><div class="bar"><i style="width:${Math.max(2, bat)}%;--bc:${bc}"></i></div>
+    ${bat != null ? `<div class="bat"><div class="row"><span>Заряд${s.inverters.length > 1 ? ' · ' + esc(weak.name) : ' батарей'}</span><span>${bat}%</span></div><div class="bar"><i style="width:${Math.max(2, bat)}%;--bc:${bc}"></i></div>
       <div class="sub" style="text-align:center;margin-top:8px">${k !== 'on' && left ? 'вистачить ще ≈ ' + esc(left) : k === 'on' && full && bat < 100 ? 'до повного заряду ≈ ' + esc(full) : ''}</div></div>` : ''}
     ${stale ? `<div class="warn">Дані застарілі: остання перевірка ${when(status.fetched)}</div>` : ''}
     ${status.error && status.errorAt > (status.fetched || 0) ? `<div class="warn">Кабінет OkLand не відповідає (${esc(status.error)})</div>` : ''}

@@ -26,7 +26,7 @@ async function getSection() {
     const inv = ((ib && ib.sections || []).find(x => x.id === SEC) || {}).inverters || [];
     const bats = inv.map(i => i.battery_percent).filter(x => typeof x === 'number');
     const since = Math.max(0, ...inv.map(i => Date.parse(i.since || '') || 0));
-    const out = { place: `${b.name.replace('Будинок ', 'Буд. ')} · ${s.name.replace('Секція ', 'С')}`, kind: kindOf(s.state, inv.some(i => i.has_power)), battery: bats.length ? Math.min(...bats) : null, since: since || null, left: (inv.find(i => i.to_empty_text) || {}).to_empty_text || '', at: Date.now() };
+    const out = { place: `${b.name.replace('Будинок ', 'Буд. ')} · ${s.name.replace('Секція ', 'С')}`, kind: kindOf(s.state, inv.some(i => i.has_power)), battery: bats.length ? Math.min(...bats) : null, since: since || null, left: ((inv.filter(i => typeof i.battery_percent === 'number').sort((a, b) => a.battery_percent - b.battery_percent)[0]) || {}).to_empty_text || '', at: Date.now() };
     fm.writeString(cachePath, JSON.stringify(out));
     return out;
   } catch (e) {
