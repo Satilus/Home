@@ -6,7 +6,7 @@
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
 const DATA = 'https://raw.githubusercontent.com/Satilus/Home/svitlo-data/';
-const LIVE = '';   // адреса Cloudflare Worker (cloudflare/svitlo-worker.js), напр. https://svitlo.<піддомен>.workers.dev
+const LIVE = 'https://home.gfatalll.workers.dev';   // Cloudflare Worker «home» (cloudflare/svitlo-worker.js, розгортається з wrangler.toml)
 const DEF = { sec: 2, push: true, low: 20 };   // Будинок 56 · Секція 3
 const cfg = () => { try { return { ...DEF, ...(JSON.parse(localStorage.getItem('lists.svitlo') || 'null') || {}) }; } catch (e) { return { ...DEF }; } };
 const setCfg = p => localStorage.setItem('lists.svitlo', JSON.stringify({ ...cfg(), ...p }));
