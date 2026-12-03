@@ -1,0 +1,6 @@
+# «Тю і де світло?» — налаштування Cloudflare Worker (Workers Builds бере код звідси автоматично).
+# У Cloudflare: Root directory = cloudflare, Deploy command = npx wrangler deploy
+name = "svitlo"
+main = "svitlo-worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
