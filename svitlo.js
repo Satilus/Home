@@ -58,6 +58,8 @@ function segments(sec, from, to) {
   return out;
 }
 
+const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? 'щойно' : m < 60 ? m + ' хв тому' : dur(Date.now() - t) + ' тому'; };
+const updText = () => status && status.fetched ? `Остання перевірка: ${when(status.fetched)} · ${ago(status.fetched)}` : 'Ще не перевірялося';
 function render() {
   const c = cfg(), secs = (status && status.sections) || [];
   const s = secs.find(x => x.id === Number(c.sec)) || secs[0];
@@ -79,6 +81,8 @@ function render() {
     <div class="dur" id="dur">${s.since ? (k === 'on' ? 'вже ' : '') + dur(Date.now() - s.since) : ''}</div>
     <div class="sub">${s.since ? 'з ' + when(s.since) : ''}</div>
     ${bars}
+    <button class="bigbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити дані</button>
+    <div class="upd" id="updAt">${updText()}</div>
     ${stale ? `<div class="warn">Дані застарілі: остання перевірка ${when(status.fetched)}</div>` : ''}
     ${status.error && status.errorAt > (status.fetched || 0) ? `<div class="warn">Кабінет OkLand не відповідає (${esc(status.error)})</div>` : ''}
   </div>`;
@@ -120,7 +124,7 @@ function render() {
   $('#app').innerHTML = h;
   paintPush();
   clearInterval(tick);
-  tick = setInterval(() => { const d = $('#dur'); if (d && s.since) d.textContent = (k === 'on' ? 'вже ' : '') + dur(Date.now() - s.since); }, 30e3);
+  tick = setInterval(() => { const d = $('#dur'); if (d && s.since) d.textContent = (k === 'on' ? 'вже ' : '') + dur(Date.now() - s.since); const u = $('#updAt'); if (u) u.textContent = updText(); }, 30e3);
 }
 
 async function paintPush() {
@@ -141,6 +145,14 @@ document.addEventListener('click', async e => {
   const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
   const sc = e.target.closest('[data-sec]'); if (sc) { setCfg({ sec: Number(sc.dataset.sec) }); window.TyuSound && TyuSound.play('click'); render(); toast('Стежу за цією секцією'); scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (e.target.closest('#refresh')) { load(true); return; }
+  const rb = e.target.closest('#refreshBig'); if (rb) {
+    if (rb.classList.contains('spin')) return;
+    const before = status && status.fetched; rb.classList.add('spin'); window.TyuSound && TyuSound.play('click');
+    await load(true);
+    const after = status && status.fetched;
+    toast(after && after !== before ? 'Дані оновлено' : after ? `Нових даних ще немає — наступна перевірка за ~${Math.max(1, 3 - Math.floor((Date.now() - after) / 60e3))} хв` : 'Не вдалося оновити');
+    return;
+  }
   const sw = e.target.closest('#pushSw'); if (sw && !sw.disabled) {
     const want = sw.getAttribute('aria-checked') !== 'true'; sw.disabled = true;
     try {
