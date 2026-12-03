@@ -197,6 +197,7 @@ function render() {
   h += `<h2 class="sec">Сповіщення</h2><div class="box" id="pushBox">
     <div class="opt"><div><b>Пуш, коли світло зникає чи з'являється</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
     <div class="opt"><div><b>Попередити про розряд батарей</b><small>Коли заряд опуститься до цього рівня</small></div><select id="lowSel" aria-label="Поріг заряду">${[0, 10, 20, 30, 50].map(v => `<option value="${v}"${Number(c.low) === v ? ' selected' : ''}>${v ? v + '%' : 'ніколи'}</option>`).join('')}</select></div>
+    <div class="opt" id="testRow" hidden><div><b>Перевірити сповіщення</b><small>Надішле тестовий пуш на цей пристрій</small></div><button class="testbtn" id="testPush">Надіслати</button></div>
   </div>
   <p class="note">Стан оновлюється наживо при відкритті; сервер перевіряє світло щохвилини й одразу надсилає пуш.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
 
@@ -317,6 +318,7 @@ async function paintPush() {
   if (!st.ok) { hint.textContent = st.why === 'install' ? 'Спершу додай застосунок на головний екран: Поділитися → На екран Додому' : st.why === 'nolive' ? 'Посередник не налаштований' : 'Цей браузер не підтримує сповіщення'; return; }
   sw.disabled = false;
   sw.setAttribute('aria-checked', String(st.on));
+  const tr = $('#testRow'); if (tr) tr.hidden = !st.on;
   hint.textContent = st.on ? 'Увімкнено: перевірка щохвилини, пуш приходить за ~1 хв' : 'Вимкнено';
 }
 
@@ -334,6 +336,20 @@ document.addEventListener('click', async e => {
     const live = await load(true);
     const after = status && status.fetched;
     toast(live ? 'Дані оновлено наживо' : after && after !== before ? 'Дані оновлено' : after ? 'Свіжих даних немає — посередник недоступний, показано останню перевірку' : 'Не вдалося оновити');
+    return;
+  }
+  const tp = e.target.closest('#testPush'); if (tp && !tp.disabled) {
+    tp.disabled = true; tp.textContent = 'Надсилаю…';
+    try {
+      const st = await pushState();
+      if (!st.on) throw new Error('Спершу ввімкни сповіщення');
+      const r = await fetch(LIVE + '/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: st.sub.endpoint }) });
+      const j = await r.json().catch(() => ({}));
+      if (j.success) toast('Надіслано — сповіщення має прийти за кілька секунд');
+      else if (r.status === 404) { cache.set('sub', null); toast('Пристрій не знайдено на сервері — увімкни сповіщення ще раз'); }
+      else toast('Не вдалося: ' + (j.error || ('Apple відповів ' + j.status)));
+    } catch (err) { toast(err.message || 'Не вдалося'); }
+    tp.disabled = false; tp.textContent = 'Надіслати'; paintPush();
     return;
   }
   const sw = e.target.closest('#pushSw'); if (sw && !sw.disabled) {

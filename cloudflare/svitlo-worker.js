@@ -31,6 +31,8 @@ export default {
       if (req.method === 'GET' && path === '/dtek') return await dtek(env, ctx, cors, new URL(req.url).searchParams.has('fresh'));
       if (req.method === 'GET' && path === '/vapid') return json({ pub: (await vapidKeys(env)).pub }, 200, cors);
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
+      if (req.method === 'GET' && path === '/subs') { const P = env.SV ? await env.SV.get('push', { type: 'json' }) : null; return json({ count: ((P && P.subs) || []).length }, 200, cors); }
+      if (req.method === 'POST' && path === '/test') return await testPush(req, env, cors);
       if (req.method === 'POST' && path === '/unsubscribe') return await unsubscribe(req, env, cors);
     } catch (e) { return json({ success: false, error: String(e && e.message || e).slice(0, 200) }, 500, cors); }
     return new Response('Not found', { status: 404, headers: cors });
@@ -177,6 +179,18 @@ async function subscribe(req, env, cors) {
   P.subs = P.subs.filter(x => x.endpoint !== ep).concat([{ endpoint: ep, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, sec, low, lowSent: old ? !!old.lowSent : false, at: Date.now() }]).slice(-20);
   await env.SV.put('push', JSON.stringify(P));
   return json({ success: true }, 200, cors);
+}
+/* тестовий пуш — лише на пристрій, що надіслав свою адресу (її знає тільки він) */
+async function testPush(req, env, cors) {
+  const b = await req.json().catch(() => null), ep = b && String(b.endpoint || '');
+  const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
+  const sub = P.subs.find(x => x.endpoint === ep);
+  if (!sub) return json({ success: false, error: 'пристрій не підписаний' }, 404, cors);
+  if (sub.testAt && Date.now() - sub.testAt < 20e3) return json({ success: false, error: 'зачекай кілька секунд' }, 429, cors);
+  sub.testAt = Date.now(); await env.SV.put('push', JSON.stringify(P));
+  const code = await sendPush(sub, { title: '💡 Тест: світло з\'явилося', body: 'Так виглядатиме сповіщення «Тю і де світло?»', tag: 'svitlo-test', url: 'svitlo.html', icon: 'icons/svitlo-192.png' }, await vapidKeys(env));
+  if (code === 404 || code === 410) { P.subs = P.subs.filter(x => x.endpoint !== ep); await env.SV.put('push', JSON.stringify(P)); }
+  return json({ success: code >= 200 && code < 300, status: code }, 200, cors);
 }
 async function unsubscribe(req, env, cors) {
   const b = await req.json().catch(() => null), ep = b && String(b.endpoint || '');
