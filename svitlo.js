@@ -156,6 +156,7 @@ function changesHtml(list, now) {
 }
 
 /* ---------- екран «Налаштування» (⚙ у заголовку) ---------- */
+const syncOn = () => { try { return !!(JSON.parse(localStorage.getItem('sync.cfg') || '{}') || {}).token; } catch (_) { return false; } };
 function renderSettings() {
   const c = cfg(), secs = (status && status.sections) || [], s = secs.find(x => x.id === Number(c.sec));
   let h = `<button class="backbtn" id="backBtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Назад</button>
@@ -167,6 +168,9 @@ function renderSettings() {
   </div>
   <h2 class="sec">Секція</h2><div class="box">
     <div class="opt"><div><b>${s ? esc(s.building + ' · ' + s.name) : '—'}</b><small>Головний екран і пуші — для цієї секції.</small></div></div>
+  </div>
+  <h2 class="sec">Синхронізація</h2><div class="box">
+    <div class="opt"><div><b>Ключ синхронізації</b><small id="syncHint">${syncOn() ? 'Підключено — налаштування зберігаються в приватному GitHub Gist' : 'Не підключено. Токен GitHub (лише право gist) — той самий, що в «Тю і Шо глянемо»'}</small></div><button class="testbtn" id="syncOpen">${syncOn() ? 'Керувати' : 'Додати'}</button></div>
   </div>
   <p class="note">Сервер перевіряє світло щохвилини й одразу надсилає пуш.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
   $('#app').innerHTML = h;
@@ -380,6 +384,12 @@ async function paintPush() {
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }
 
 document.addEventListener('click', async e => {
+  if (e.target.closest('#syncOpen')) {
+    const b = $('#syncBtn'), ov = document.querySelector('.syncov'); if (!b) return;
+    b.click();
+    if (ov) { const mo = new MutationObserver(() => { if (ov.hidden) { mo.disconnect(); if (tab === 'settings') renderSettings(); } }); mo.observe(ov, { attributes: true, attributeFilter: ['hidden'] }); }
+    return;
+  }
   if (e.target.closest('#settingsBtn')) { prevTab = tab; tab = 'settings'; window.TyuSound && TyuSound.play('tick'); render(); scrollTo({ top: 0 }); return; }
   if (e.target.closest('#backBtn')) { tab = prevTab || 'now'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
   const dd = e.target.closest('[data-dday]'); if (dd) { dday = dd.dataset.dday; window.TyuSound && TyuSound.play('tick'); renderDtek(); return; }
