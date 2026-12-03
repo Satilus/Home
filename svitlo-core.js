@@ -3,7 +3,8 @@
    Правила, через які раніше ламалась тривалість:
    1) тривалість — від зміни «світло є ↔ немає» до наступної такої зміни (grid↔charging, battery↔off її не переривають);
    2) пропуск у даних позначається подією 'unk' (стан 'gap') — період до нього не продовжується через пропуск;
-   3) перший відомий період і період одразу після пропуску — «щонайменше» (точний початок невідомий). */
+   3) перший відомий період і період одразу після пропуску — «щонайменше» (точний початок невідомий);
+   4) короткий збій даних (стан unknown < 10 хв між однаковими станами) не розриває період. */
 (function (root) {
   'use strict';
   /* група за станом секції — як sections_on у бота OkLand */
@@ -19,7 +20,22 @@
 
   /* періоди за групою: [{s, e (null — триває), g, kind, exact}]
      kind: 'on' | 'battery' | 'off' (якщо в періоді живлення зникало повністю) | 'unk' */
+  const BLIP = 10 * 60e3;   // короткий збій даних OkLand ('unknown' на хвилину) не розриває період
+
   function periods(ev, now) {
+    const raw = periodsRaw(ev, now), out = [];
+    for (let i = 0; i < raw.length; i++) {
+      const p = raw[i];
+      if (p.g === 'unk' && p.e != null && p.e - p.s < BLIP && out.length) continue;   // пропустити блім
+      const last = out[out.length - 1];
+      if (last && last.g === p.g) { last.e = p.e; if (p.kind === 'off') last.kind = 'off'; continue; }   // склеїти той самий стан
+      if (last) last.e = p.s;
+      out.push({ ...p, exact: !!last && last.g !== 'unk' });   // після довгого пропуску чи на початку записів — «щонайменше»
+    }
+    return out;
+  }
+
+  function periodsRaw(ev, now) {
     const out = [];
     for (const e of clean(ev, now)) {
       const last = out[out.length - 1];

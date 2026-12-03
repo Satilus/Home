@@ -12,7 +12,7 @@
 <link rel="manifest" href="svitlo.webmanifest">
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#E0261C">
-<script src="shared.js?v=50"></script>
+<script src="shared.js?v=51"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -87,6 +87,27 @@ h2.sec{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:26px 2px 10px
 .testbtn:disabled{opacity:.6}
 .bigtitle{font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin:6px 2px 4px}
 .backbtn{display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;color:var(--tint);font-size:17px;font-weight:600;padding:6px 0;margin:-6px 0 0}
+.tlv{position:relative}
+.tlv-day{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:4px 0 8px 82px}
+.tlv-day:not(:first-child){margin-top:14px}
+.tlv-item{display:grid;grid-template-columns:44px 28px 1fr;gap:0 10px;position:relative;padding-bottom:14px}
+.tlv-item:last-child{padding-bottom:0}
+.tlv-time{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;padding-top:4px}
+.tlv-rail{position:relative;display:flex;justify-content:center}
+.tlv-rail::before{content:"";position:absolute;top:26px;bottom:-14px;left:50%;width:2px;margin-left:-1px;background:var(--sep);border-radius:1px}
+.tlv-item:last-child .tlv-rail::before{display:none}
+.tlv-dot{position:relative;z-index:1;width:28px;height:28px;border-radius:50%;background:var(--c);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 4px var(--card)}
+.tlv-dot svg{width:15px;height:15px}
+.tlv-item.live .tlv-dot{animation:tlvp 2s ease-in-out infinite}
+@keyframes tlvp{50%{box-shadow:0 0 0 4px var(--card),0 0 0 9px color-mix(in srgb,var(--c) 28%,transparent)}}
+.tlv-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.tlv-top b{font-size:15px}
+.tlv-dur{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--c)}
+.tlv-bar{height:6px;border-radius:3px;background:var(--fill);margin:6px 0 4px;overflow:hidden}
+.tlv-bar i{display:block;height:100%;border-radius:3px;background:var(--c)}
+.tlv-item.live .tlv-bar i{background:linear-gradient(90deg,var(--c),color-mix(in srgb,var(--c) 55%,transparent))}
+.tlv-body small{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.tlv-item.live .tlv-dot{animation:none}}
 .warn{margin-top:12px;font-size:13px;font-weight:600;color:var(--off)}
 /* інвертори */
 .inv{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:.5px solid var(--sep)}
@@ -136,8 +157,8 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=50">
-<script src="motion.js?v=50" defer></script>
+<link rel="stylesheet" href="glass.css?v=51">
+<script src="motion.js?v=51" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -149,7 +170,7 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
   <div id="app" aria-live="polite"><div class="skel"></div><div class="skel"></div></div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=50"></script>
-<script src="svitlo.js?v=50"></script>
+<script src="svitlo-core.js?v=51"></script>
+<script src="svitlo.js?v=51"></script>
 </body>
 </html>

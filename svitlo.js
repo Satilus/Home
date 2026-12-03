@@ -29,6 +29,7 @@ const hm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.
 const dayStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const DAYS = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 const when = t => { const ds = dayStart(Date.now()), d = dayStart(t); return (d === ds ? 'сьогодні' : d === ds - 864e5 ? 'вчора' : DAYS[new Date(t).getDay()] + ' ' + new Date(t).getDate() + '.' + pad(new Date(t).getMonth() + 1)) + ' ' + hm(t); };
+const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 10 || b >= 20) ? few : many; };
 const dur = ms => { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d} д ${h % 24} год` : h ? `${h} год ${m % 60} хв` : `${m} хв`; };
 const hrs = ms => { const h = ms / 36e5; return h < 10 ? h.toFixed(1).replace('.', ',') : String(Math.round(h)); };
 
@@ -52,7 +53,7 @@ function fromLive(j) {
     const ib = invB.get(b.building), isec = new Map(((ib && ib.sections) || []).map(x => [x.id, x]));
     for (const x of b.sections || []) {
       const inverters = ((isec.get(x.id) || {}).inverters || []).map(i => ({ name: String(i.name || ''), state: String(i.state || ''), power: i.has_power === true, since: tsOf(i.since), battery: typeof i.battery_percent === 'number' ? i.battery_percent : null, load: String(i.power_text || ''), toEmpty: String(i.to_empty_text || ''), toFull: String(i.to_full_text || '') }));
-      const sec = { id: x.id, building: String(b.name || ''), name: String(x.name || ''), state: String(x.state || 'no_data'), inverters };
+      const sec = { id: Number(x.id) || 0, building: String(b.name || ''), name: String(x.name || ''), state: String(x.state || 'no_data'), inverters };
       sec.group = groupOf(sec);
       const bats = inverters.map(i => i.battery).filter(v => v != null); sec.battery = bats.length ? Math.min(...bats) : null;
       /* час зміни стану від OkLand — лише з інверторів у тому самому стані (порожній, якщо OkLand його не дав) */
@@ -85,7 +86,7 @@ async function load(force) {
       const h = await hp; if (h) { hist = h; cache.set('history', hist); }
       if (!s.ok && !status) throw new Error(s.status === 404 ? 'first' : 'HTTP ' + s.status);
     } catch (e) {
-      if (!status) { $('#app').innerHTML = `<div class="box muted" style="text-align:center">${e.message === 'first' ? 'Даних ще немає — перший збір з\'явиться за кілька хвилин.' : 'Не вдалося завантажити дані. Перевір інтернет і спробуй ще раз.'}</div>`; btn.classList.remove('spin'); return false; }
+      if (!status) { $('#app').innerHTML = `<div class="box muted" style="text-align:center">Не вдалося зв\'язатися з сервером. Перевір інтернет і спробуй ще раз — дані підтягнуться самі, щойно зв\'язок з\'явиться.</div>`; btn.classList.remove('spin'); return false; }
       toast('Немає зв\'язку — показано збережене');
     }
   }
@@ -112,6 +113,29 @@ function segments(sec, from, to) { return SC.segments(eventsOf(sec), from, to); 
 
 const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? 'щойно' : m < 60 ? m + ' хв тому' : dur(Date.now() - t) + ' тому'; };
 const updText = () => status && status.fetched ? `${status.live ? 'Оновлено наживо з OkLand' : 'Остання перевірка'}: ${when(status.fetched)} · ${ago(status.fetched)}` : 'Ще не перевірялося';
+/* ---------- «Останні зміни»: вертикальна стрічка часу ---------- */
+const CH = { on: 'Світло з\'явилося', battery: 'Світло зникло', off: 'Живлення зникло', unk: 'Немає даних' };
+function dayLabel(t) { const ds = dayStart(Date.now()), d = dayStart(t); return d === ds ? 'Сьогодні' : d === ds - 864e5 ? 'Вчора' : DAYS[new Date(t).getDay()] + ', ' + new Date(t).getDate() + '.' + pad(new Date(t).getMonth() + 1); }
+function changesHtml(list, now) {
+  const len = p => (p.e == null ? now : p.e) - p.s;
+  const max = Math.max(36e5, ...list.map(len));
+  let day = '', h = '<div class="tlv">';
+  for (const p of list) {
+    const dl = dayLabel(p.s);
+    if (dl !== day) { day = dl; h += `<div class="tlv-day">${dl}</div>`; }
+    const live = p.e == null, d = len(p), g = G[p.kind];
+    h += `<div class="tlv-item${live ? ' live' : ''}" style="--c:${g.c}">
+      <div class="tlv-time">${hm(p.s)}</div>
+      <div class="tlv-rail"><span class="tlv-dot">${svg(g.ic)}</span></div>
+      <div class="tlv-body">
+        <div class="tlv-top"><b>${CH[p.kind]}</b><span class="tlv-dur"${live ? ' id="liveDur"' : ''}>${p.exact || p.kind === 'unk' ? '' : '≥ '}${dur(d)}</span></div>
+        <div class="tlv-bar"><i style="width:${Math.max(3, d / max * 100)}%"></i></div>
+        <small>${hm(p.s)} → ${live ? 'зараз' : (dayStart(p.e) !== dayStart(p.s) ? dayLabel(p.e).toLowerCase() + ' ' : '') + hm(p.e)}</small>
+      </div></div>`;
+  }
+  return h + '</div>';
+}
+
 /* ---------- екран «Налаштування» (⚙ у заголовку) ---------- */
 function renderSettings() {
   const c = cfg(), secs = (status && status.sections) || [], s = secs.find(x => x.id === Number(c.sec));
@@ -169,7 +193,7 @@ function render() {
   const ev = eventsOf(s.id), stt = SC.stats(ev, from, now), offMs = stt.offMs, longest = stt.longest;
   h += `<h2 class="sec">Статистика</h2><div class="box">
     <div class="seg" role="group" aria-label="Період">${[[1, 'Сьогодні'], [7, '7 днів'], [30, '30 днів']].map(([v, t]) => `<button data-range="${v}" aria-pressed="${range === v}">${t}</button>`).join('')}</div>
-    <div class="kpis"><div class="kpi"><b>${hrs(offMs)}</b><small>год без світла</small></div><div class="kpi"><b>${stt.count}</b><small>відключень</small></div><div class="kpi"><b>${stt.share == null ? '—' : Math.round(stt.share * 100) + '%'}</b><small>часу зі світлом</small></div></div>
+    <div class="kpis"><div class="kpi"><b>${hrs(offMs)}</b><small>год без світла</small></div><div class="kpi"><b>${stt.count}</b><small>${plural(stt.count, 'відключення', 'відключення', 'відключень')}</small></div><div class="kpi"><b>${stt.share == null ? '—' : Math.round(stt.share * 100) + '%'}</b><small>часу зі світлом</small></div></div>
     ${longest ? `<div class="sub muted" style="font-size:13px;margin:-4px 0 12px">Найдовше без світла: ${dur(longest)}</div>` : ''}
     <div class="tl">${Array.from({ length: Math.min(range, 7) }, (_, n) => {
       const d0 = dayStart(now) - n * 864e5, d1 = d0 + 864e5;
@@ -180,19 +204,19 @@ function render() {
 
   /* останні події */
   const recent = SC.periods(ev, now).reverse().slice(0, 12);
-  if (recent.length) h += `<h2 class="sec">Останні зміни</h2><div class="box">${recent.map(p => `<div class="ev"><time>${when(p.s)}</time><span class="t"><span class="dot" style="--c:${G[p.kind].c}"></span>${p.kind === 'on' ? 'Світло з\'явилося' : p.kind === 'battery' ? 'Світло зникло' : p.kind === 'off' ? 'Живлення зникло' : 'Немає даних'}</span><small>${p.kind === 'unk' ? (p.e == null ? 'зараз' : dur(p.e - p.s)) : (p.e == null ? 'триває' : '') + (p.e == null ? '' : (p.exact ? '' : '≥ ') + dur(p.e - p.s))}</small></div>`).join('')}</div>
-    <p class="note" style="margin-top:-4px">Тривалість — від зміни «світло є ↔ немає» до наступної такої зміни. «≥» — точний початок невідомий (до початку записів або після перерви в даних).</p>`;
+  if (recent.length) h += `<h2 class="sec">Останні зміни</h2><div class="box">${changesHtml(recent, now)}</div>
+    <p class="note" style="margin-top:-4px">Смужка — тривалість періоду. «≥» — точний початок невідомий (до початку записів або після перерви в даних).</p>`;
 
   /* усі секції */
   const blds = [...new Set(secs.map(x => x.building))];
-  h += `<h2 class="sec">Усі секції</h2><div class="box">${blds.map(b => `<div class="bld"><h3>${esc(b)}</h3><div class="secs">${secs.filter(x => x.building === b).map(x => { const xk = kind(x.group, x.state); return `<button class="sc" data-sec="${x.id}" aria-pressed="${x.id === s.id}" aria-label="${esc(b + ', ' + x.name + ': ' + G[xk].t)}"><span class="dot" style="--c:${G[xk].c}"></span>${esc(x.name.replace('Секція ', 'С'))}<small>${x.battery != null && xk !== 'on' ? x.battery + '%' : G[xk].t.split(' ')[1] || ''}</small></button>`; }).join('')}</div></div>`).join('')}
+  h += `<h2 class="sec">Усі секції</h2><div class="box">${blds.map(b => `<div class="bld"><h3>${esc(b)}</h3><div class="secs">${secs.filter(x => x.building === b).map(x => { const xk = kind(x.group, x.state); return `<button class="sc" data-sec="${Number(x.id) || 0}" aria-pressed="${x.id === s.id}" aria-label="${esc(b + ', ' + x.name + ': ' + G[xk].t)}"><span class="dot" style="--c:${G[xk].c}"></span>${esc(x.name.replace('Секція ', 'С'))}<small>${xk === 'on' ? 'світло' : xk === 'unk' ? 'н/д' : x.battery != null ? x.battery + '%' : 'немає'}</small></button>`; }).join('')}</div></div>`).join('')}
     <div class="sub muted" style="font-size:12px">Торкнись секції, щоб стежити за нею.${status.total != null ? ` Зі світлом: ${status.on} з ${status.total}.` : ''}</div></div>`;
 
   h += `<p class="note">Стан оновлюється наживо при відкритті; сервер перевіряє світло щохвилини й одразу надсилає пуш.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
 
   $('#app').innerHTML = h;
   clearInterval(tick);
-  tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); }, 30e3);
+  tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); const ld = $('#liveDur'); if (ld && recent.length) { const p = recent[0]; ld.textContent = (p.exact ? '' : '≥ ') + dur(Date.now() - p.s); } }, 30e3);
 }
 
 /* ---------- вкладка «Графік ДТЕК» (YASNO через посередника /dtek) ---------- */
@@ -230,7 +254,10 @@ function renderDtek() {
   if (emergency) head = `<div class="dnext" style="color:var(--off)">Екстрені відключення</div><div class="sub muted">Графік зараз не діє — світло можуть вимикати поза ним</div>`;
   else if (cur) head = `<div class="dnext" style="color:var(--off)">За графіком зараз відключення</div><div class="sub muted">до ${hm(cur.e)} · ще ${dur(cur.e - now)}</div>`;
   else if (next) head = `<div class="dnext">Наступне відключення о ${hm(next.s)}</div><div class="sub muted">${dayStart(next.s) !== dayStart(now) ? 'завтра · ' : ''}через ${dur(next.s - now)} · до ${hm(next.e)}</div>`;
-  else head = `<div class="dnext" style="color:var(--on)">Відключень за графіком не заплановано</div><div class="sub muted">${td ? esc(DST[td.status] || '') : ''}</div>`;
+  else {
+    const hadToday = outs.some(o => dayStart(o.s) === dayStart(now));
+    head = `<div class="dnext" style="color:var(--on)">${hadToday ? 'До кінця дня відключень за графіком немає' : 'Відключень за графіком не заплановано'}</div><div class="sub muted">${sc.tomorrow && sc.tomorrow.status === 'WaitingForSchedule' ? 'Графік на завтра ще не опубліковано' : td ? esc(DST[td.status] || '') : ''}</div>`;
+  }
   let h = `<div class="box"><div class="dhead"><div class="qbadge">${esc(d.group)}<small>ЧЕРГА</small></div><div><b>${esc(d.address || '')}</b><div class="sub muted" style="font-size:12px">${esc(d.source || 'YASNO / ДТЕК')}</div></div></div>${head}</div>`;
   /* погодинна таблиця на вибрану добу (як у ДТЕК): дві колонки 00–12 і 12–24, половинки годин */
   if (days.length) {

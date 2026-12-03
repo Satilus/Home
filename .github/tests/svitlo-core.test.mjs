@@ -48,6 +48,25 @@ test('статистика за сьогодні обрізає відключе
   assert.equal(st.offMs, 3 * H); assert.equal(st.count, 1); assert.equal(Math.round(st.share * 100), 50);
 });
 
+test('хвилинний збій OkLand (unknown) не розриває відключення', () => {
+  const ev = [[at(16, 38), 'off', 'battery'], [at(20, 4), 'unk', 'unknown'], [at(20, 5), 'off', 'battery'], [at(22, 15), 'on', 'charging']];
+  const p = SC.periods(ev, at(22, 40));
+  assert.deepEqual(p.map(x => x.g), ['off', 'on']);
+  assert.equal(p[0].e - p[0].s, 5 * H + 37 * M);
+  assert.equal(p[1].exact, true);
+  assert.equal(SC.stats(ev, T, at(22, 40)).count, 1);
+});
+
+test('довгий пропуск (≥10 хв) лишається «немає даних»', () => {
+  const p = SC.periods([[at(10), 'off', 'battery'], [at(11), 'unk', 'gap'], [at(11, 20), 'off', 'battery']], at(12));
+  assert.deepEqual(p.map(x => x.g), ['off', 'unk', 'off']); assert.equal(p[2].exact, false);
+});
+
+test('збій у момент зміни стану не ламає тривалість', () => {
+  const p = SC.periods([[at(8), 'off', 'battery'], [at(9), 'unk', 'unknown'], [at(9, 1), 'on', 'grid']], at(10));
+  assert.deepEqual(p.map(x => x.g), ['off', 'on']); assert.equal(p[0].e, at(9, 1));
+});
+
 /* ---- Worker: щохвилинна перевірка позначає перерву 'unk' і не скидає історію ---- */
 const W = await import('../../cloudflare/svitlo-worker.js');
 const kv = new Map();
