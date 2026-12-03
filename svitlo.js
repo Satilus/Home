@@ -1,10 +1,12 @@
-/* «Тю і Шо глянемо» — Світло: чи є світло в секції ЖК Окланд.
-   Дані збирає GitHub Actions (.github/workflows/svitlo.yml) у гілку svitlo-data:
-   status.json — поточний стан усіх секцій, history.json — історія змін. Налаштування — lists.svitlo (синхронізується). */
+/* «Тю і де світло?» — чи є світло в секції ЖК Окланд.
+   Поточний стан — наживо з OkLand через посередника Cloudflare Worker (LIVE) щоразу при відкритті й натисканні «Оновити дані».
+   Історію (графік, статистика) і пуші веде GitHub Actions (.github/workflows/svitlo.yml) у гілці svitlo-data.
+   Якщо посередник недоступний — показуємо status.json з svitlo-data. Налаштування — lists.svitlo (синхронізується). */
 'use strict';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
 const DATA = 'https://raw.githubusercontent.com/Satilus/Home/svitlo-data/';
+const LIVE = '';   // адреса Cloudflare Worker (cloudflare/svitlo-worker.js), напр. https://svitlo.<піддомен>.workers.dev
 const DEF = { sec: 2, push: true, low: 20 };   // Будинок 56 · Секція 3
 const cfg = () => { try { return { ...DEF, ...(JSON.parse(localStorage.getItem('lists.svitlo') || 'null') || {}) }; } catch (e) { return { ...DEF }; } };
 const setCfg = p => localStorage.setItem('lists.svitlo', JSON.stringify({ ...cfg(), ...p }));
@@ -31,25 +33,73 @@ const hrs = ms => { const h = ms / 36e5; return h < 10 ? h.toFixed(1).replace('.
 
 let status = cache.get('status'), hist = cache.get('history'), range = 1, tick = null;
 
+/* відповідь OkLand → той самий формат, що й status.json зі збирача (.github/scripts/svitlo.mjs) */
+const tsOf = v => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : null; };
+function groupOf(x) {
+  if (x.state === 'grid' || x.inverters.some(i => i.power)) return 'on';
+  if (x.state === 'battery' || x.state === 'off') return 'off';
+  if (x.state !== 'no_data' && x.inverters.length && x.inverters.every(i => i.state === 'battery' || i.state === 'off')) return 'off';
+  return 'unk';
+}
+function fromLive(j) {
+  const invB = new Map(((j.inverters || {}).buildings || []).map(b => [b.building, b])), out = [];
+  for (const b of j.buildings || []) {
+    const ib = invB.get(b.building), isec = new Map(((ib && ib.sections) || []).map(x => [x.id, x]));
+    for (const x of b.sections || []) {
+      const inverters = ((isec.get(x.id) || {}).inverters || []).map(i => ({ name: String(i.name || ''), state: String(i.state || ''), power: i.has_power === true, since: tsOf(i.since), battery: typeof i.battery_percent === 'number' ? i.battery_percent : null, load: String(i.power_text || ''), toEmpty: String(i.to_empty_text || ''), toFull: String(i.to_full_text || '') }));
+      const sec = { id: x.id, building: String(b.name || ''), name: String(x.name || ''), state: String(x.state || 'no_data'), inverters };
+      sec.group = groupOf(sec);
+      const bats = inverters.map(i => i.battery).filter(v => v != null); sec.battery = bats.length ? Math.min(...bats) : null;
+      /* з якого часу поточний стан: з історії, якщо вона з ним збігається, інакше — з інверторів */
+      const ev = ((hist && hist.events) || {})[x.id] || [], last = ev[ev.length - 1];
+      const invSince = Math.max(0, ...inverters.map(i => i.since || 0));
+      sec.since = last && last[1] === sec.group && last[2] === sec.state ? last[0] : invSince || Date.now();
+      out.push(sec);
+    }
+  }
+  return { fetched: Date.now(), api: tsOf(j.updated_at), on: j.sections_on ?? null, total: j.sections_total ?? null, sections: out, live: true };
+}
+
 async function load(force) {
   const btn = $('#refresh'); btn.classList.add('spin');
-  try {
-    const q = '?t=' + Math.floor(Date.now() / (force ? 1 : 60e3));
-    const [s, h] = await Promise.all([fetch(DATA + 'status.json' + q, { cache: 'no-store' }), fetch(DATA + 'history.json' + q, { cache: 'no-store' })]);
-    if (s.ok) { status = await s.json(); cache.set('status', status); }
-    if (h.ok) { hist = await h.json(); cache.set('history', hist); }
-    if (!s.ok && !status) throw new Error(s.status === 404 ? 'first' : 'HTTP ' + s.status);
-  } catch (e) {
-    if (!status) { $('#app').innerHTML = `<div class="box muted" style="text-align:center">${e.message === 'first' ? 'Даних ще немає — перший збір з\'явиться за кілька хвилин після запуску «Світло в секції» в GitHub Actions.' : 'Не вдалося завантажити дані. Перевір інтернет і спробуй ще раз.'}</div>`; btn.classList.remove('spin'); return; }
-    toast('Немає зв\'язку — показано збережене');
+  const q = '?t=' + Math.floor(Date.now() / (force ? 1 : 60e3));
+  /* історія — з GitHub (для графіка), паралельно з живим станом */
+  const hp = fetch(DATA + 'history.json' + q, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  let ok = false;
+  if (LIVE) {
+    try {
+      const r = await fetch(LIVE + '/status?t=' + Date.now(), { cache: 'no-store' });
+      const j = r.ok ? await r.json() : null;
+      if (j && j.success && Array.isArray(j.buildings)) { const h = await hp; if (h) { hist = h; cache.set('history', hist); } status = fromLive(j); cache.set('status', status); ok = true; }
+    } catch (e) {}
+  }
+  if (!ok) {
+    try {
+      const s = await fetch(DATA + 'status.json' + q, { cache: 'no-store' });
+      if (s.ok) { const st = await s.json(); if (!status || !status.live || (st.fetched || 0) > (status.fetched || 0)) { status = st; cache.set('status', status); } ok = true; }
+      const h = await hp; if (h) { hist = h; cache.set('history', hist); }
+      if (!s.ok && !status) throw new Error(s.status === 404 ? 'first' : 'HTTP ' + s.status);
+    } catch (e) {
+      if (!status) { $('#app').innerHTML = `<div class="box muted" style="text-align:center">${e.message === 'first' ? 'Даних ще немає — перший збір з\'явиться за кілька хвилин.' : 'Не вдалося завантажити дані. Перевір інтернет і спробуй ще раз.'}</div>`; btn.classList.remove('spin'); return false; }
+      toast('Немає зв\'язку — показано збережене');
+    }
   }
   btn.classList.remove('spin');
   render();
+  return ok && !!(status && status.live);
 }
 
+/* події секції з історії + поточний живий стан, якщо історія ще не встигла його записати */
+function eventsOf(sec) {
+  const ev = (((hist && hist.events) || {})[sec] || []).slice();
+  const cur = status && (status.sections || []).find(x => x.id === Number(sec));
+  const last = ev[ev.length - 1];
+  if (cur && cur.since && (!last || last[1] !== cur.group || last[2] !== cur.state) && (!last || cur.since > last[0])) ev.push([cur.since, cur.group, cur.state]);
+  return ev;
+}
 /* відрізки стану секції за [from, to): з подій history.events[sec] = [[t, group, state], ...] */
 function segments(sec, from, to) {
-  const ev = ((hist && hist.events) || {})[sec] || [], out = [];
+  const ev = eventsOf(sec), out = [];
   for (let i = 0; i < ev.length; i++) {
     const a = ev[i][0], b = i + 1 < ev.length ? ev[i + 1][0] : Math.min(Date.now(), to);
     const s = Math.max(a, from), e = Math.min(b, to);
@@ -59,7 +109,7 @@ function segments(sec, from, to) {
 }
 
 const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? 'щойно' : m < 60 ? m + ' хв тому' : dur(Date.now() - t) + ' тому'; };
-const updText = () => status && status.fetched ? `Остання перевірка: ${when(status.fetched)} · ${ago(status.fetched)}` : 'Ще не перевірялося';
+const updText = () => status && status.fetched ? `${status.live ? 'Оновлено наживо з OkLand' : 'Остання перевірка'}: ${when(status.fetched)} · ${ago(status.fetched)}` : 'Ще не перевірялося';
 function render() {
   const c = cfg(), secs = (status && status.sections) || [];
   const s = secs.find(x => x.id === Number(c.sec)) || secs[0];
@@ -91,7 +141,7 @@ function render() {
   const now = Date.now(), from = dayStart(now) - (range - 1) * 864e5;
   const seg = segments(s.id, from, now), offMs = seg.filter(x => x.k !== 'on' && x.k !== 'unk').reduce((a, x) => a + x.e - x.s, 0);
   const known = seg.filter(x => x.k !== 'unk').reduce((a, x) => a + x.e - x.s, 0);
-  const outs = [], ev = ((hist && hist.events) || {})[s.id] || [];
+  const outs = [], ev = eventsOf(s.id);
   for (let i = 0; i < ev.length; i++) if (ev[i][1] === 'off' && (i === 0 || ev[i - 1][1] !== 'off')) { let j = i + 1; while (j < ev.length && ev[j][1] === 'off') j++; const e = j < ev.length ? ev[j][0] : now; if (e > from) outs.push({ s: ev[i][0], e }); }
   const longest = outs.reduce((a, o) => Math.max(a, o.e - Math.max(o.s, from)), 0);
   h += `<h2 class="sec">Статистика</h2><div class="box">
@@ -119,7 +169,7 @@ function render() {
     <div class="opt"><div><b>Пуш, коли світло зникає чи з'являється</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
     <div class="opt"><div><b>Попередити про розряд батарей</b><small>Коли заряд опуститься до цього рівня</small></div><select id="lowSel" aria-label="Поріг заряду">${[0, 10, 20, 30, 50].map(v => `<option value="${v}"${Number(c.low) === v ? ' selected' : ''}>${v ? v + '%' : 'ніколи'}</option>`).join('')}</select></div>
   </div>
-  <p class="note">Перевірка кожні ~3 хв.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
+  <p class="note">${LIVE ? 'Стан оновлюється наживо при відкритті; історію для графіка GitHub пише кожні ~3 хв.' : 'Перевірка кожні ~3 хв.'}<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
 
   $('#app').innerHTML = h;
   paintPush();
@@ -148,9 +198,9 @@ document.addEventListener('click', async e => {
   const rb = e.target.closest('#refreshBig'); if (rb) {
     if (rb.classList.contains('spin')) return;
     const before = status && status.fetched; rb.classList.add('spin'); window.TyuSound && TyuSound.play('click');
-    await load(true);
+    const live = await load(true);
     const after = status && status.fetched;
-    toast(after && after !== before ? 'Дані оновлено' : after ? `Нових даних ще немає — наступна перевірка за ~${Math.max(1, 3 - Math.floor((Date.now() - after) / 60e3))} хв` : 'Не вдалося оновити');
+    toast(live ? 'Дані оновлено наживо' : after && after !== before ? 'Дані оновлено' : after ? 'Свіжих даних немає — посередник недоступний, показано останню перевірку' : 'Не вдалося оновити');
     return;
   }
   const sw = e.target.closest('#pushSw'); if (sw && !sw.disabled) {
