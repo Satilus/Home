@@ -12,7 +12,7 @@
 <link rel="manifest" href="svitlo.webmanifest">
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#E0261C">
-<script src="shared.js?v=51"></script>
+<script src="shared.js?v=52"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -108,6 +108,13 @@ h2.sec{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:26px 2px 10px
 .tlv-item.live .tlv-bar i{background:linear-gradient(90deg,var(--c),color-mix(in srgb,var(--c) 55%,transparent))}
 .tlv-body small{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){.tlv-item.live .tlv-dot{animation:none}}
+.dpill{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin-top:12px;padding:8px 14px;border:0;border-radius:999px;background:var(--fill);color:var(--ink2);font-size:13px;font-weight:600;line-height:1.3;text-align:left;font-variant-numeric:tabular-nums}
+.dpill svg{flex:none;width:16px;height:16px;color:var(--muted)}
+.dpill.soon{background:color-mix(in srgb,var(--bat) 16%,var(--fill));color:var(--ink)}.dpill.soon svg{color:var(--bat)}
+.dpill.off{background:color-mix(in srgb,var(--on) 14%,var(--fill))}.dpill.off svg{color:var(--on)}
+.dpill.warn{background:color-mix(in srgb,var(--off) 14%,var(--fill));color:var(--off)}.dpill.warn svg{color:var(--off)}
+.dpill.ok svg{color:var(--on)}
+.dpill:active{transform:scale(.97)}
 .warn{margin-top:12px;font-size:13px;font-weight:600;color:var(--off)}
 /* інвертори */
 .inv{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:.5px solid var(--sep)}
@@ -139,9 +146,8 @@ h2.sec{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:26px 2px 10px
 .bld{margin-bottom:12px}.bld h3{margin:0 0 8px;font-size:15px}
 .secs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .sc{border:0;border-radius:14px;background:var(--fill);padding:10px 4px;text-align:center;font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px;transition:transform .2s}
-.sc:active{transform:scale(.95)}
 .sc .dot{margin:0;width:12px;height:12px}
-.sc[aria-pressed=true]{outline:2px solid var(--tint);outline-offset:-2px}
+.sc.mine{outline:2px solid var(--tint);outline-offset:-2px}
 .sc small{font-size:10px;color:var(--muted)}
 /* налаштування */
 .opt{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:.5px solid var(--sep)}
@@ -157,20 +163,20 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=51">
-<script src="motion.js?v=51" defer></script>
+<link rel="stylesheet" href="glass.css?v=52">
+<script src="motion.js?v=52" defer></script>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div><div class="eyebrow" id="place">ЖК Окланд</div><h1 id="ttl">Світло</h1></div>
-    <div><button class="iconbtn" id="settingsBtn" aria-label="Налаштування"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button><button class="iconbtn" id="refresh" aria-label="Оновити"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg></button></div>
+    <div><button class="iconbtn" id="settingsBtn" aria-label="Налаштування"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
   </header>
   <div class="seg tabs" role="tablist" aria-label="Розділ" id="tabs"><button role="tab" data-tab="now" aria-pressed="true">Зараз</button><button role="tab" data-tab="dtek" aria-pressed="false">Графік ДТЕК</button></div>
   <div id="app" aria-live="polite"><div class="skel"></div><div class="skel"></div></div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=51"></script>
-<script src="svitlo.js?v=51"></script>
+<script src="svitlo-core.js?v=52"></script>
+<script src="svitlo.js?v=52"></script>
 </body>
 </html>

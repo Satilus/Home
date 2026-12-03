@@ -30,7 +30,7 @@ const dayStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.
 const DAYS = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 const when = t => { const ds = dayStart(Date.now()), d = dayStart(t); return (d === ds ? 'сьогодні' : d === ds - 864e5 ? 'вчора' : DAYS[new Date(t).getDay()] + ' ' + new Date(t).getDate() + '.' + pad(new Date(t).getMonth() + 1)) + ' ' + hm(t); };
 const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 10 || b >= 20) ? few : many; };
-const dur = ms => { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d} д ${h % 24} год` : h ? `${h} год ${m % 60} хв` : `${m} хв`; };
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d} д${h % 24 ? ' ' + (h % 24) + ' год' : ''}` : h ? `${h} год${m % 60 ? ' ' + (m % 60) + ' хв' : ''}` : `${m} хв`; };
 const hrs = ms => { const h = ms / 36e5; return h < 10 ? h.toFixed(1).replace('.', ',') : String(Math.round(h)); };
 
 let status = cache.get('status'), hist = cache.get('history'), range = 1, tick = null;
@@ -66,7 +66,7 @@ function fromLive(j) {
 }
 
 async function load(force) {
-  const btn = $('#refresh'); btn.classList.add('spin');
+  const btn = $('#refreshBig') || { classList: { add() {}, remove() {} } }; btn.classList.add('spin');
   const q = '?t=' + Math.floor(Date.now() / (force ? 1 : 60e3));
   /* історія — лише з посередника: він пише її щохвилини й позначає пропуски ('unk').
      Дані старого збирача на GitHub більше не використовуються: він запускався епізодично, без позначок пропусків. */
@@ -147,7 +147,7 @@ function renderSettings() {
     <div class="opt" id="testRow" hidden><div><b>Перевірити сповіщення</b><small>Надішле тестовий пуш на цей пристрій</small></div><button class="testbtn" id="testPush">Надіслати</button></div>
   </div>
   <h2 class="sec">Секція</h2><div class="box">
-    <div class="opt"><div><b>${s ? esc(s.building + ' · ' + s.name) : '—'}</b><small>Пуші й головний екран — для цієї секції. Змінити: вкладка «Зараз» → «Усі секції» → торкнись потрібної.</small></div></div>
+    <div class="opt"><div><b>${s ? esc(s.building + ' · ' + s.name) : '—'}</b><small>Головний екран і пуші — для цієї секції.</small></div></div>
   </div>
   <p class="note">Сервер перевіряє світло щохвилини й одразу надсилає пуш.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
   $('#app').innerHTML = h;
@@ -181,6 +181,7 @@ function render() {
     ${k === 'battery' ? '<div class="sub">секція працює від батарей</div>' : ''}
     <div class="dur" id="dur">${run ? (run.exact ? '' : 'понад ') + dur(Date.now() - run.t) : ''}</div>
     <div class="sub">${run ? (run.exact ? 'з ' : 'щонайменше з ') + when(run.t) : ''}</div>
+    ${dtekPillHtml()}
     ${bars}
     <button class="bigbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити дані</button>
     <div class="upd" id="updAt">${updText()}</div>
@@ -209,14 +210,42 @@ function render() {
 
   /* усі секції */
   const blds = [...new Set(secs.map(x => x.building))];
-  h += `<h2 class="sec">Усі секції</h2><div class="box">${blds.map(b => `<div class="bld"><h3>${esc(b)}</h3><div class="secs">${secs.filter(x => x.building === b).map(x => { const xk = kind(x.group, x.state); return `<button class="sc" data-sec="${Number(x.id) || 0}" aria-pressed="${x.id === s.id}" aria-label="${esc(b + ', ' + x.name + ': ' + G[xk].t)}"><span class="dot" style="--c:${G[xk].c}"></span>${esc(x.name.replace('Секція ', 'С'))}<small>${xk === 'on' ? 'світло' : xk === 'unk' ? 'н/д' : x.battery != null ? x.battery + '%' : 'немає'}</small></button>`; }).join('')}</div></div>`).join('')}
-    <div class="sub muted" style="font-size:12px">Торкнись секції, щоб стежити за нею.${status.total != null ? ` Зі світлом: ${status.on} з ${status.total}.` : ''}</div></div>`;
+  h += `<h2 class="sec">Усі секції</h2><div class="box">${blds.map(b => `<div class="bld"><h3>${esc(b)}</h3><div class="secs">${secs.filter(x => x.building === b).map(x => { const xk = kind(x.group, x.state); return `<div class="sc${x.id === s.id ? ' mine' : ''}" role="img" aria-label="${esc(b + ', ' + x.name + ': ' + G[xk].t)}"><span class="dot" style="--c:${G[xk].c}"></span>${esc(x.name.replace('Секція ', 'С'))}<small>${xk === 'on' ? 'світло' : xk === 'unk' ? 'н/д' : x.battery != null ? x.battery + '%' : 'немає'}</small></div>`; }).join('')}</div></div>`).join('')}
+    <div class="sub muted" style="font-size:12px">Довідково: стан усіх секцій. Застосунок і пуші — для вашої, Будинок 56 · Секція 3.${status.total != null ? ` Зі світлом: ${status.on} з ${status.total}.` : ''}</div></div>`;
 
   h += `<p class="note">Стан оновлюється наживо при відкритті; сервер перевіряє світло щохвилини й одразу надсилає пуш.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
 
   $('#app').innerHTML = h;
   clearInterval(tick);
-  tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); const ld = $('#liveDur'); if (ld && recent.length) { const p = recent[0]; ld.textContent = (p.exact ? '' : '≥ ') + dur(Date.now() - p.s); } }, 30e3);
+  tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); const dp = $('#dpill'); if (dp) { const q = dtekPillText(); if (q) { dp.className = 'dpill ' + q.cls; dp.querySelector('span').textContent = q.t; } } const ld = $('#liveDur'); if (ld && recent.length) { const p = recent[0]; ld.textContent = (p.exact ? '' : '≥ ') + dur(Date.now() - p.s); } }, 30e3);
+}
+
+/* ---------- лічильник за графіком ДТЕК (плашка в головній картці) ---------- */
+function dtekIntervals() {
+  const sc = (dtekData && dtekData.success && dtekData.schedule) || {}, outs = [];
+  for (const k of ['today', 'tomorrow']) {
+    const day = sc[k]; if (!day) continue;
+    const d0 = dayStartOf(day); if (d0 == null) continue;
+    for (const sl of day.slots || []) if (sl.type === 'Definite') outs.push({ s: d0 + sl.start * 60e3, e: d0 + sl.end * 60e3 });
+  }
+  outs.sort((a, b) => a.s - b.s);
+  const merged = [];   // склеїти 22:00–24:00 сьогодні і 00:00–… завтра в одне відключення
+  for (const o of outs) { const l = merged[merged.length - 1]; if (l && o.s <= l.e) l.e = Math.max(l.e, o.e); else merged.push({ ...o }); }
+  return { outs: merged, emergency: sc.today && sc.today.status === 'EmergencyShutdowns' };
+}
+function dtekPillText() {
+  if (!dtekData || !dtekData.success) return '';
+  const { outs, emergency } = dtekIntervals(), now = Date.now();
+  if (emergency) return { cls: 'warn', t: 'ДТЕК: екстрені відключення — графік не діє' };
+  const cur = outs.find(o => o.s <= now && now < o.e), next = outs.find(o => o.s > now);
+  const at = t => (dayStart(t) !== dayStart(now) ? 'завтра о ' : 'о ') + hm(t);
+  if (cur) return { cls: 'off', t: `Увімкнення за графіком через ${dur(cur.e - now)} · ${at(cur.e)}` };
+  if (next) return { cls: next.s - now < 3600e3 ? 'soon' : '', t: `Відключення за графіком через ${dur(next.s - now)} · ${at(next.s)}` };
+  return { cls: 'ok', t: 'За графіком ДТЕК відключень більше не заплановано' };
+}
+function dtekPillHtml() {
+  const p = dtekPillText(); if (!p) return '';
+  return `<button class="dpill ${p.cls}" id="dpill" aria-label="${esc(p.t)}. Відкрити графік ДТЕК"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span>${esc(p.t)}</span></button>`;
 }
 
 /* ---------- вкладка «Графік ДТЕК» (YASNO через посередника /dtek) ---------- */
@@ -235,7 +264,7 @@ async function loadDtek(force) {
     if (j && j.success) { dtekData = j; cache.set('dtek', j); }
     else if (!dtekData) dtekData = j;
   } catch (e) {}
-  if (tab === 'dtek') renderDtek();
+  if (tab === 'dtek') renderDtek(); else if (tab === 'now' && status) render();
 }
 function dayStartOf(day) { const d = new Date(day.date); return Number.isFinite(d.getTime()) ? dayStart(d.getTime()) : null; }
 function renderDtek() {
@@ -340,13 +369,12 @@ async function paintPush() {
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }
 
 document.addEventListener('click', async e => {
+  if (e.target.closest('#dpill')) { tab = 'dtek'; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); render(); loadDtek(); scrollTo({ top: 0 }); return; }
   if (e.target.closest('#settingsBtn')) { prevTab = tab; tab = 'settings'; window.TyuSound && TyuSound.play('tick'); render(); scrollTo({ top: 0 }); return; }
   if (e.target.closest('#backBtn')) { tab = prevTab || 'now'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
   const dd = e.target.closest('[data-dday]'); if (dd) { dday = dd.dataset.dday; window.TyuSound && TyuSound.play('tick'); renderDtek(); return; }
   const tb = e.target.closest('#tabs [data-tab]'); if (tb) { tab = tb.dataset.tab; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); clearInterval(tick); render(); if (tab === 'dtek') loadDtek(); return; }
   const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
-  const sc = e.target.closest('[data-sec]'); if (sc) { setCfg({ sec: Number(sc.dataset.sec) }); syncSub(true); window.TyuSound && TyuSound.play('click'); render(); toast('Стежу за цією секцією'); scrollTo({ top: 0, behavior: 'smooth' }); return; }
-  if (e.target.closest('#refresh')) { if (tab === 'dtek') loadDtek(true); else if (tab === 'settings') paintPush(); else load(true); return; }
   const rb = e.target.closest('#refreshBig'); if (rb) {
     if (rb.classList.contains('spin')) return;
     const before = status && status.fetched; rb.classList.add('spin'); window.TyuSound && TyuSound.play('click');
@@ -382,6 +410,7 @@ document.addEventListener('change', e => { if (e.target.id === 'lowSel') { setCf
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { load(); if (tab === 'dtek') loadDtek(); } });
 setInterval(() => { if (document.visibilityState === 'visible') load(); }, 120e3);
 
+if (cfg().sec !== DEF.sec) { setCfg({ sec: DEF.sec }); setTimeout(() => syncSub(true), 0); }
 if (status || tab === 'dtek') render();
 load();
 loadDtek();
