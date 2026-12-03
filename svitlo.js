@@ -115,7 +115,7 @@ function render() {
     <div class="opt"><div><b>Пуш, коли світло зникає чи з'являється</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
     <div class="opt"><div><b>Попередити про розряд батарей</b><small>Коли заряд опуститься до цього рівня</small></div><select id="lowSel" aria-label="Поріг заряду">${[0, 10, 20, 30, 50].map(v => `<option value="${v}"${Number(c.low) === v ? ' selected' : ''}>${v ? v + '%' : 'ніколи'}</option>`).join('')}</select></div>
   </div>
-  <p class="note">Перевірка кожні ~5 хв (GitHub може запізнюватися на 5–15 хв).<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
+  <p class="note">Перевірка кожні ~3 хв.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
 
   $('#app').innerHTML = h;
   paintPush();

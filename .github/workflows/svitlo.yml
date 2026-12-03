@@ -1,7 +1,9 @@
 name: Світло в секції
 on:
   schedule:
-    - cron: '*/5 * * * *'   # кожні 5 хв (GitHub може запускати із запізненням)
+    # один запуск працює ~50 хв і перевіряє кожні 3 хв; розклад лише перезапускає його
+    # (GitHub часто пропускає часті розклади, тому не покладаємось на */5)
+    - cron: '7,27,47 * * * *'
   workflow_dispatch: {}
   push:
     branches: [main]
@@ -10,11 +12,11 @@ permissions:
   contents: write
 concurrency:
   group: svitlo
-  cancel-in-progress: false
+  cancel-in-progress: false   # наступний запуск чекає й підхоплює естафету
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 60
     steps:
       # дії закріплені за точним комітом (не за тегом), щоб їх не можна було непомітно підмінити
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
@@ -32,18 +34,26 @@ jobs:
             git show FETCH_HEAD:history.json > prev/history.json || true
             git show FETCH_HEAD:status.json > prev/status.json || true
           fi
-      - name: Перевірити світло й надіслати сповіщення
-        run: node .github/scripts/svitlo.mjs
+      - name: Перевіряти світло кожні 3 хв (~50 хв) і публікувати в svitlo-data
         env:
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
-      - name: Опублікувати в гілку svitlo-data
-        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
-          cd out
-          git init -q -b svitlo-data
-          git config user.name "svitlo-bot"
-          git config user.email "svitlo-bot@users.noreply.github.com"
-          git add status.json history.json
-          git commit -q -m "Світло $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" svitlo-data
+          end=$(( $(date +%s) + 50*60 ))
+          while :; do
+            node .github/scripts/svitlo.mjs || echo "збирач завершився з помилкою — спробую наступного разу"
+            if [ -s out/status.json ] && [ -s out/history.json ]; then
+              rm -rf pub && mkdir pub && cp out/status.json out/history.json pub/
+              ( cd pub
+                git init -q -b svitlo-data
+                git config user.name "svitlo-bot"
+                git config user.email "svitlo-bot@users.noreply.github.com"
+                git add status.json history.json
+                git commit -q -m "Світло $(date -u +%Y-%m-%dT%H:%MZ)"
+                git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" svitlo-data ) || echo "не вдалося опублікувати"
+              cp out/status.json out/history.json prev/
+            fi
+            [ $(( $(date +%s) + 180 )) -ge $end ] && break
+            sleep 180
+          done
