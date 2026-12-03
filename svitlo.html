@@ -12,7 +12,7 @@
 <link rel="manifest" href="svitlo.webmanifest">
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#E0261C">
-<script src="shared.js?v=49"></script>
+<script src="shared.js?v=50"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -20,6 +20,7 @@
 @media (prefers-color-scheme:dark){:root{
   --bg:#000;--card:#1C1C1E;--ink:#FFF;--ink2:#D1D1D6;--muted:#98989F;--sep:#38383A;--seg:#2C2C2E;--segOn:#636366;--fill:#2C2C2E;--tint:#FF453A;--on:#30D158;--bat:#FFB340;--off:#FF453A;--sheet:#1C1C1E}}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip}
 button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -84,6 +85,8 @@ h2.sec{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:26px 2px 10px
 .legend span[style*="--fill"]::before{box-shadow:inset 0 0 0 1px var(--sep)}
 .testbtn{flex:none;border:0;border-radius:999px;padding:8px 14px;background:color-mix(in srgb,var(--tint) 15%,transparent);color:var(--tint);font-size:14px;font-weight:700}
 .testbtn:disabled{opacity:.6}
+.bigtitle{font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin:6px 2px 4px}
+.backbtn{display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;color:var(--tint);font-size:17px;font-weight:600;padding:6px 0;margin:-6px 0 0}
 .warn{margin-top:12px;font-size:13px;font-weight:600;color:var(--off)}
 /* інвертори */
 .inv{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:.5px solid var(--sep)}
@@ -133,20 +136,20 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=49">
-<script src="motion.js?v=49" defer></script>
+<link rel="stylesheet" href="glass.css?v=50">
+<script src="motion.js?v=50" defer></script>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div><div class="eyebrow" id="place">ЖК Окланд</div><h1>Світло</h1></div>
-    <div><button class="iconbtn" id="refresh" aria-label="Оновити"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg></button></div>
+    <div><div class="eyebrow" id="place">ЖК Окланд</div><h1 id="ttl">Світло</h1></div>
+    <div><button class="iconbtn" id="settingsBtn" aria-label="Налаштування"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button><button class="iconbtn" id="refresh" aria-label="Оновити"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg></button></div>
   </header>
   <div class="seg tabs" role="tablist" aria-label="Розділ" id="tabs"><button role="tab" data-tab="now" aria-pressed="true">Зараз</button><button role="tab" data-tab="dtek" aria-pressed="false">Графік ДТЕК</button></div>
   <div id="app" aria-live="polite"><div class="skel"></div><div class="skel"></div></div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=49"></script>
-<script src="svitlo.js?v=49"></script>
+<script src="svitlo-core.js?v=50"></script>
+<script src="svitlo.js?v=50"></script>
 </body>
 </html>

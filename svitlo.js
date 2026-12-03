@@ -33,7 +33,7 @@ const dur = ms => { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.floor
 const hrs = ms => { const h = ms / 36e5; return h < 10 ? h.toFixed(1).replace('.', ',') : String(Math.round(h)); };
 
 let status = cache.get('status'), hist = cache.get('history'), range = 1, tick = null;
-let dday = 'today';
+let dday = 'today', prevTab = 'now';
 let tab = (() => { try { return sessionStorage.getItem('svitlo.tab') || 'now'; } catch (e) { return 'now'; } })(), dtekData = cache.get('dtek');
 
 /* відповідь OkLand → той самий формат, що й status.json зі збирача (.github/scripts/svitlo.mjs) */
@@ -112,7 +112,30 @@ function segments(sec, from, to) { return SC.segments(eventsOf(sec), from, to); 
 
 const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? 'щойно' : m < 60 ? m + ' хв тому' : dur(Date.now() - t) + ' тому'; };
 const updText = () => status && status.fetched ? `${status.live ? 'Оновлено наживо з OkLand' : 'Остання перевірка'}: ${when(status.fetched)} · ${ago(status.fetched)}` : 'Ще не перевірялося';
+/* ---------- екран «Налаштування» (⚙ у заголовку) ---------- */
+function renderSettings() {
+  const c = cfg(), secs = (status && status.sections) || [], s = secs.find(x => x.id === Number(c.sec));
+  let h = `<button class="backbtn" id="backBtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Назад</button>
+  <div class="bigtitle">Налаштування</div>
+  <h2 class="sec">Сповіщення</h2><div class="box" id="pushBox">
+    <div class="opt"><div><b>Пуш, коли світло зникає чи з'являється</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
+    <div class="opt"><div><b>Попередити про розряд батарей</b><small>Коли заряд опуститься до цього рівня</small></div><select id="lowSel" aria-label="Поріг заряду">${[0, 10, 20, 30, 50].map(v => `<option value="${v}"${Number(c.low) === v ? ' selected' : ''}>${v ? v + '%' : 'ніколи'}</option>`).join('')}</select></div>
+    <div class="opt" id="testRow" hidden><div><b>Перевірити сповіщення</b><small>Надішле тестовий пуш на цей пристрій</small></div><button class="testbtn" id="testPush">Надіслати</button></div>
+  </div>
+  <h2 class="sec">Секція</h2><div class="box">
+    <div class="opt"><div><b>${s ? esc(s.building + ' · ' + s.name) : '—'}</b><small>Пуші й головний екран — для цієї секції. Змінити: вкладка «Зараз» → «Усі секції» → торкнись потрібної.</small></div></div>
+  </div>
+  <p class="note">Сервер перевіряє світло щохвилини й одразу надсилає пуш.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
+  $('#app').innerHTML = h;
+  paintPush();
+  clearInterval(tick);
+}
+
 function render() {
+  const inSet = tab === 'settings';
+  $('#tabs').hidden = inSet; $('#settingsBtn').hidden = inSet;
+  $('#ttl').hidden = inSet;
+  if (inSet) { $('#place').textContent = 'Тю і де світло?'; renderSettings(); return; }
   document.querySelectorAll('#tabs [data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
   if (tab === 'dtek') { renderDtek(); return; }
   const c = cfg(), secs = (status && status.sections) || [];
@@ -165,16 +188,9 @@ function render() {
   h += `<h2 class="sec">Усі секції</h2><div class="box">${blds.map(b => `<div class="bld"><h3>${esc(b)}</h3><div class="secs">${secs.filter(x => x.building === b).map(x => { const xk = kind(x.group, x.state); return `<button class="sc" data-sec="${x.id}" aria-pressed="${x.id === s.id}" aria-label="${esc(b + ', ' + x.name + ': ' + G[xk].t)}"><span class="dot" style="--c:${G[xk].c}"></span>${esc(x.name.replace('Секція ', 'С'))}<small>${x.battery != null && xk !== 'on' ? x.battery + '%' : G[xk].t.split(' ')[1] || ''}</small></button>`; }).join('')}</div></div>`).join('')}
     <div class="sub muted" style="font-size:12px">Торкнись секції, щоб стежити за нею.${status.total != null ? ` Зі світлом: ${status.on} з ${status.total}.` : ''}</div></div>`;
 
-  /* налаштування */
-  h += `<h2 class="sec">Сповіщення</h2><div class="box" id="pushBox">
-    <div class="opt"><div><b>Пуш, коли світло зникає чи з'являється</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
-    <div class="opt"><div><b>Попередити про розряд батарей</b><small>Коли заряд опуститься до цього рівня</small></div><select id="lowSel" aria-label="Поріг заряду">${[0, 10, 20, 30, 50].map(v => `<option value="${v}"${Number(c.low) === v ? ' selected' : ''}>${v ? v + '%' : 'ніколи'}</option>`).join('')}</select></div>
-    <div class="opt" id="testRow" hidden><div><b>Перевірити сповіщення</b><small>Надішле тестовий пуш на цей пристрій</small></div><button class="testbtn" id="testPush">Надіслати</button></div>
-  </div>
-  <p class="note">Стан оновлюється наживо при відкритті; сервер перевіряє світло щохвилини й одразу надсилає пуш.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
+  h += `<p class="note">Стан оновлюється наживо при відкритті; сервер перевіряє світло щохвилини й одразу надсилає пуш.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
 
   $('#app').innerHTML = h;
-  paintPush();
   clearInterval(tick);
   tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); }, 30e3);
 }
@@ -297,11 +313,13 @@ async function paintPush() {
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }
 
 document.addEventListener('click', async e => {
+  if (e.target.closest('#settingsBtn')) { prevTab = tab; tab = 'settings'; window.TyuSound && TyuSound.play('tick'); render(); scrollTo({ top: 0 }); return; }
+  if (e.target.closest('#backBtn')) { tab = prevTab || 'now'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
   const dd = e.target.closest('[data-dday]'); if (dd) { dday = dd.dataset.dday; window.TyuSound && TyuSound.play('tick'); renderDtek(); return; }
   const tb = e.target.closest('#tabs [data-tab]'); if (tb) { tab = tb.dataset.tab; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); clearInterval(tick); render(); if (tab === 'dtek') loadDtek(); return; }
   const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
   const sc = e.target.closest('[data-sec]'); if (sc) { setCfg({ sec: Number(sc.dataset.sec) }); syncSub(true); window.TyuSound && TyuSound.play('click'); render(); toast('Стежу за цією секцією'); scrollTo({ top: 0, behavior: 'smooth' }); return; }
-  if (e.target.closest('#refresh')) { if (tab === 'dtek') loadDtek(true); else load(true); return; }
+  if (e.target.closest('#refresh')) { if (tab === 'dtek') loadDtek(true); else if (tab === 'settings') paintPush(); else load(true); return; }
   const rb = e.target.closest('#refreshBig'); if (rb) {
     if (rb.classList.contains('spin')) return;
     const before = status && status.fetched; rb.classList.add('spin'); window.TyuSound && TyuSound.play('click');
