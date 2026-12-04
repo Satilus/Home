@@ -12,6 +12,7 @@ const API = 'https://portalbot.clientbot.space/api/light/status/';
 const ORIGINS = ['https://satilus.github.io'];
 const SUBJ = 'https://satilus.github.io/Home/';
 const KEEP = 40 * 864e5;
+const TRACK = 2;   // Будинок 56 · Секція 3
 const GAP = 12 * 60e3;   // перевірка не запускалась довше — у даних пропуск
 const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.googleapis\.com)$/;
 
@@ -32,6 +33,7 @@ export default {
       if (req.method === 'GET' && path === '/dtek') return await dtek(env, ctx, cors, new URL(req.url).searchParams.has('fresh'));
       if (req.method === 'GET' && path === '/vapid') return json({ pub: (await vapidKeys(env)).pub }, 200, cors);
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
+      if (req.method === 'GET' && path === '/pushlog' && env.SV) { const st = (await env.SV.get('state', { type: 'json' })) || {}; return json({ checked: st.checked || null, err: st.err || null, log: (st.log || []).map(x => ({ ...x, lagMin: x.since ? Math.round((x.t - x.since) / 6e4) : null })) }, 200, cors); }
       if (req.method === 'GET' && path === '/subs') { const P = env.SV ? await env.SV.get('push', { type: 'json' }) : null; return json({ count: ((P && P.subs) || []).length }, 200, cors); }
       if (req.method === 'POST' && path === '/test') return await testPush(req, env, cors);
       if (req.method === 'POST' && path === '/unsubscribe') return await unsubscribe(req, env, cors);
@@ -93,12 +95,19 @@ export async function tick(env, now = Date.now()) {
   if (!j || !j.success || !Array.isArray(j.buildings)) return { error: 'bad' };
   const secs = normalize(j);
   let st = (await env.SV.get('state', { type: 'json' })) || {};
+  const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
+  /* історію ведемо лише для секцій, які хтось дивиться (2 — наша, плюс секції підписок):
+     зміни в усіх секціях ЖК давали запис у KV майже щохвилини й вичерпували безплатний ліміт (1000 записів/добу) —
+     після цього запис падав і пуші не надсилались до півночі UTC */
+  const track = new Set([TRACK, ...P.subs.map(x => Number(x.sec))]);
   if (st.v !== 2) st = { v: 2 };   // v2: стан секції як у бота (grid/charging = світло є)
   st.events ||= {}; st.last ||= {}; st.lastOff ||= {};
   let dirty = false; const changed = [];
   /* перерва в перевірках (checked пишеться щонайменше раз на 5 хв): позначити її 'unk', щоб період не розтягувався через пропуск */
   const gapFrom = st.checked && now - st.checked > GAP ? st.checked + 60e3 : 0;
+  for (const k of Object.keys(st.events)) if (!track.has(Number(k))) { delete st.events[k]; delete st.last[k]; delete st.lastOff[k]; dirty = true; }
   for (const s of secs) {
+    if (!track.has(s.id)) continue;
     const k = String(s.id), ev = st.events[k] ||= [];
     if (gapFrom && ev.length && ev[ev.length - 1][1] !== 'unk') { ev.push([gapFrom, 'unk', 'gap']); dirty = true; }
     const last = ev[ev.length - 1];
@@ -110,14 +119,15 @@ export async function tick(env, now = Date.now()) {
     s.since = ev[ev.length - 1][0];
     if (s.group !== 'unk') {
       const prev = st.last[k];
-      if (prev && prev !== s.group) changed.push({ s, off: st.lastOff[k] });
+      if (prev && prev !== s.group) { changed.push({ s, off: st.lastOff[k] }); (st.log ||= []).push({ t: now, sec: s.id, g: s.group, since: s.since }); }
       if (s.group === 'off' && prev !== 'off') st.lastOff[k] = s.since;
       if (prev !== s.group) { st.last[k] = s.group; dirty = true; }
     }
   }
-  if (dirty || !st.checked || now - st.checked > 5 * 60e3) { st.checked = now; await env.SV.put('state', JSON.stringify(st)); }
+  if (st.log && st.log.length > 30) st.log = st.log.slice(-30);
+  /* збій запису в KV не повинен зупиняти пуші */
+  if (dirty || !st.checked || now - st.checked > 5 * 60e3) { st.checked = now; try { await env.SV.put('state', JSON.stringify(st)); } catch (e) { st.err = String(e); } }
 
-  const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
   if (!P.subs.length) return { changed: changed.length, sent: 0 };
   const v = await vapidKeys(env);
   let pdirty = false, sent = 0;
@@ -135,9 +145,11 @@ export async function tick(env, now = Date.now()) {
       const code = await sendPush(sub, { ...msg, url: 'svitlo.html', icon: 'icons/svitlo-192.png' }, v);
       if (code === 404 || code === 410) { sub.dead = true; pdirty = true; break; }
       if (code >= 200 && code < 300) sent++;
+      const L = st.log && st.log[st.log.length - 1]; if (L && L.t === now) (L.codes ||= []).push(code);
     }
   }
-  if (pdirty) { P.subs = P.subs.filter(x => !x.dead); await env.SV.put('push', JSON.stringify(P)); }
+  if (pdirty) { P.subs = P.subs.filter(x => !x.dead); try { await env.SV.put('push', JSON.stringify(P)); } catch (e) {} }
+  if (changed.length) { try { await env.SV.put('state', JSON.stringify(st)); } catch (e) {} }   // коди відповіді пуш-сервісів у журнал
   return { changed: changed.length, sent };
 }
 

@@ -91,6 +91,19 @@ await (async () => {
     const e = JSON.parse(kv.get('state')).events['2'].at(-1);
     assert.deepEqual([e[0], e[1], e[2]], [at(13, 40), 'off', 'battery']);
   });
+  /* інші секції ЖК не пишуть історію (інакше вичерпується ліміт записів KV і пуші зупиняються) */
+  const two = st => { const a = mk(st, null); a.buildings[0].sections.push({ id: 9, name: 'Секція 9', state: st === 'grid' ? 'battery' : 'grid' }); a.inverters.buildings[0].sections.push({ id: 9, inverters: [{ name: 'Інвертор 9.9', state: 'grid', has_power: true, since: null }] }); return a; };
+  let puts = 0; const put0 = env.SV.put; env.SV.put = async (k, v) => { puts++; return put0(k, v); };
+  api = two('battery'); await W.tick(env, at(13, 42));
+  puts = 0;
+  for (let i = 0; i < 5; i++) { api = two(i % 2 ? 'grid' : 'battery'); api.buildings[0].sections[0].state = 'battery'; api.inverters.buildings[0].sections[0].inverters[0].state = 'battery'; await W.tick(env, at(13, 43 + i)); }
+  test('Worker: зміни в чужих секціях не пишуть у KV щохвилини', () => {
+    assert.equal(JSON.parse(kv.get('state')).events['9'], undefined);
+    assert.ok(puts <= 1, 'лише планова позначка «перевірено» раз на 5 хв');
+  });
+  env.SV.put = async () => { throw new Error('KV put() limit exceeded for the day.'); };
+  test('Worker: збій запису KV не ламає перевірку', async () => { const r = await W.tick(env, at(13, 55)); assert.ok(!r.error); });
+  env.SV.put = put0;
 })();
 
 console.log(`\nУсі ${n} перевірок пройдено.`);
