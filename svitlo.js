@@ -198,46 +198,51 @@ function render() {
       <div class="bsub">${esc([i.name, i.load && 'навантаження ' + i.load, tail].filter(Boolean).join(' · '))}</div></div>`;
   }).join('');
 
-  let h = `<div class="box now" data-g="${s.group}" style="--c:${g.c}">
+  let h = '', recent = [];
+  if (tab === 'now') h = `<div class="box now solo" data-g="${s.group}" style="--c:${g.c}">
     ${indicator(k, s)}
     <h2>${g.t}</h2>
-    ${k === 'battery' ? '<div class="sub">секція працює від батарей</div>' : ''}
+    ${k === 'battery' ? '<div class="sub ksub">секція працює від батарей</div>' : ''}
     <div class="dur" id="dur">${run ? (run.exact ? '' : 'понад ') + dur(Date.now() - run.t) : ''}</div>
     <div class="sub">${run ? (run.exact ? 'з ' : 'щонайменше з ') + when(run.t) : ''}</div>
-    ${bars}
+    <div class="bats">${bars}</div>
     <button class="bigbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити дані</button>
     <div class="upd" id="updAt">${updText()}</div>
     ${stale ? `<div class="warn">Дані застарілі: остання перевірка ${when(status.fetched)}</div>` : ''}
     ${status.error && status.errorAt > (status.fetched || 0) ? `<div class="warn">Кабінет OkLand не відповідає (${esc(status.error)})</div>` : ''}
   </div>`;
 
-  /* статистика й графік */
-  const now = Date.now(), from = dayStart(now) - (range - 1) * 864e5;
-  const ev = eventsOf(s.id), stt = SC.stats(ev, from, now), offMs = stt.offMs, longest = stt.longest;
-  h += `<h2 class="sec">Статистика</h2><div class="box">
-    <div class="seg" role="group" aria-label="Період">${[[1, 'Сьогодні'], [7, '7 днів'], [30, '30 днів']].map(([v, t]) => `<button data-range="${v}" aria-pressed="${range === v}">${t}</button>`).join('')}</div>
-    <div class="kpis"><div class="kpi"><b>${hrs(offMs)}</b><small>год без світла</small></div><div class="kpi"><b>${stt.count}</b><small>${plural(stt.count, 'відключення', 'відключення', 'відключень')}</small></div><div class="kpi"><b>${stt.share == null ? '—' : Math.round(stt.share * 100) + '%'}</b><small>часу зі світлом</small></div></div>
-    ${longest ? `<div class="sub muted" style="font-size:13px;margin:-4px 0 12px">Найдовше без світла: ${dur(longest)}</div>` : ''}
-    <div class="tl">${Array.from({ length: Math.min(range, 7) }, (_, n) => {
-      const d0 = dayStart(now) - n * 864e5, d1 = d0 + 864e5;
-      return `<div class="d">${n === 0 ? 'Сьогодні' : n === 1 ? 'Вчора' : DAYS[new Date(d0).getDay()] + ' ' + new Date(d0).getDate()}</div><div class="track">${segments(s.id, d0, d1).map(x => `<i style="left:${(x.s - d0) / 864e5 * 100}%;width:${(x.e - x.s) / 864e5 * 100}%;background:${G[x.k].c}"></i>`).join('')}</div>`;
-    }).join('')}<div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
-    <div class="legend"><span style="--c:var(--on)">світло є</span><span style="--c:var(--bat)">батареї</span><span style="--c:var(--off)">немає живлення</span><span style="--c:var(--unk)">немає даних</span></div>
-  </div>`;
+  if (tab === 'hist') {
+    /* статистика й графік */
+    const now = Date.now(), from = dayStart(now) - (range - 1) * 864e5;
+    const ev = eventsOf(s.id), stt = SC.stats(ev, from, now), offMs = stt.offMs, longest = stt.longest;
+    h += `<h2 class="sec">Статистика</h2><div class="box">
+      <div class="seg" role="group" aria-label="Період">${[[1, 'Сьогодні'], [7, '7 днів'], [30, '30 днів']].map(([v, t]) => `<button data-range="${v}" aria-pressed="${range === v}">${t}</button>`).join('')}</div>
+      <div class="kpis"><div class="kpi"><b>${hrs(offMs)}</b><small>год без світла</small></div><div class="kpi"><b>${stt.count}</b><small>${plural(stt.count, 'відключення', 'відключення', 'відключень')}</small></div><div class="kpi"><b>${stt.share == null ? '—' : Math.round(stt.share * 100) + '%'}</b><small>часу зі світлом</small></div></div>
+      ${longest ? `<div class="sub muted" style="font-size:13px;margin:-4px 0 12px">Найдовше без світла: ${dur(longest)}</div>` : ''}
+      <div class="tl">${Array.from({ length: Math.min(range, 7) }, (_, n) => {
+        const d0 = dayStart(now) - n * 864e5, d1 = d0 + 864e5;
+        return `<div class="d">${n === 0 ? 'Сьогодні' : n === 1 ? 'Вчора' : DAYS[new Date(d0).getDay()] + ' ' + new Date(d0).getDate()}</div><div class="track">${segments(s.id, d0, d1).map(x => `<i style="left:${(x.s - d0) / 864e5 * 100}%;width:${(x.e - x.s) / 864e5 * 100}%;background:${G[x.k].c}"></i>`).join('')}</div>`;
+      }).join('')}<div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
+      <div class="legend"><span style="--c:var(--on)">світло є</span><span style="--c:var(--bat)">батареї</span><span style="--c:var(--off)">немає живлення</span><span style="--c:var(--unk)">немає даних</span></div>
+    </div>`;
 
-  /* останні події */
-  const recent = SC.periods(ev, now).reverse().slice(0, 12);
-  if (recent.length) h += `<h2 class="sec">Останні зміни</h2><div class="box">${changesHtml(recent, now)}</div>
-    <p class="note" style="margin-top:-4px">Смужка — тривалість періоду. «≥» — точний початок невідомий (до початку записів або після перерви в даних).</p>`;
+    /* останні події */
+    recent = SC.periods(ev, now).reverse().slice(0, 12);
+    if (recent.length) h += `<h2 class="sec">Останні зміни</h2><div class="box">${changesHtml(recent, now)}</div>
+      <p class="note" style="margin-top:-4px">Смужка — тривалість періоду. «≥» — точний початок невідомий (до початку записів або після перерви в даних).</p>`;
 
-  /* усі секції */
-  const blds = [...new Set(secs.map(x => x.building))];
-  h += `<h2 class="sec">Усі секції</h2><div class="box">${blds.map(b => `<div class="bld"><h3>${esc(b)}</h3><div class="secs">${secs.filter(x => x.building === b).map(x => { const xk = kind(x.group, x.state); return `<div class="sc${x.id === s.id ? ' mine' : ''}" role="img" aria-label="${esc(b + ', ' + x.name + ': ' + G[xk].t)}"><span class="dot" style="--c:${G[xk].c}"></span>${esc(x.name.replace('Секція ', 'С'))}<small>${xk === 'on' ? 'світло' : xk === 'unk' ? 'н/д' : x.battery != null ? x.battery + '%' : 'немає'}</small></div>`; }).join('')}</div></div>`).join('')}
-    <div class="sub muted" style="font-size:12px">Довідково: стан усіх секцій. Застосунок і пуші — для вашої, Будинок 56 · Секція 3.${status.total != null ? ` Зі світлом: ${status.on} з ${status.total}.` : ''}</div></div>`;
+    /* усі секції */
+    const blds = [...new Set(secs.map(x => x.building))];
+    h += `<h2 class="sec">Усі секції</h2><div class="box">${blds.map(b => `<div class="bld"><h3>${esc(b)}</h3><div class="secs">${secs.filter(x => x.building === b).map(x => { const xk = kind(x.group, x.state); return `<div class="sc${x.id === s.id ? ' mine' : ''}" role="img" aria-label="${esc(b + ', ' + x.name + ': ' + G[xk].t)}"><span class="dot" style="--c:${G[xk].c}"></span>${esc(x.name.replace('Секція ', 'С'))}<small>${xk === 'on' ? 'світло' : xk === 'unk' ? 'н/д' : x.battery != null ? x.battery + '%' : 'немає'}</small></div>`; }).join('')}</div></div>`).join('')}
+      <div class="sub muted" style="font-size:12px">Довідково: стан усіх секцій. Застосунок і пуші — для вашої, Будинок 56 · Секція 3.${status.total != null ? ` Зі світлом: ${status.on} з ${status.total}.` : ''}</div></div>`;
 
-  h += `<p class="note">Стан оновлюється наживо при відкритті; сервер перевіряє світло щохвилини й одразу надсилає пуш.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
+    h += `<p class="note">Стан оновлюється наживо при відкритті; сервер перевіряє світло щохвилини й одразу надсилає пуш.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
 
+
+  }
   $('#app').innerHTML = h;
+  document.documentElement.classList.toggle('svone', tab === 'now');
   clearInterval(tick);
   tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); const ld = $('#liveDur'); if (ld && recent.length) { const p = recent[0]; ld.textContent = (p.exact ? '' : '≥ ') + dur(Date.now() - p.s); } }, 30e3);
 }

@@ -12,7 +12,7 @@
 <link rel="manifest" href="svitlo.webmanifest">
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#E0261C">
-<script src="shared.js?v=56"></script>
+<script src="shared.js?v=57"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -39,6 +39,13 @@ h2.sec{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:26px 2px 10px
 /* головна картка стану */
 .now{position:relative;overflow:hidden;padding:22px 18px 18px;text-align:center}
 .now::before{content:"";position:absolute;inset:-40% -20% auto;height:120%;background:radial-gradient(50% 50% at 50% 50%,var(--c),transparent 70%);opacity:.22;pointer-events:none}
+.now.solo{display:flex;flex-direction:column;justify-content:center;min-height:calc(100dvh - 236px - env(safe-area-inset-top) - env(safe-area-inset-bottom));margin-bottom:0}
+.now.solo .bigbtn{margin-top:auto;padding-top:0}
+.now.solo .bats{margin:14px 0 18px}
+html.svone .wrap{padding-bottom:calc(100px + env(safe-area-inset-bottom))!important}
+.now.solo .bsub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-height:620px){.now.solo .bsub{display:none}.now.solo .bat .row{margin-bottom:4px}}
+@media (max-height:760px){.now.solo{padding:14px 16px 14px}.now.solo .ind{width:100px;height:100px;margin:0 auto 6px}.now.solo .ind-core{inset:13px}.now.solo .ind-core svg{width:40px;height:40px}.now.solo .ind-pct{font-size:11px;padding:1px 7px}.now.solo h2{font-size:22px}.now.solo .dur{font-size:16px;margin-top:2px}.now.solo .sub{margin-top:2px}.now.solo .ksub{display:none}.now.solo .bats{margin:8px 0 12px}.now.solo .bat{margin-top:6px}.now.solo .bigbtn{min-height:46px}.now.solo .upd{margin-top:6px;font-size:12px}}
 .now h2{margin:0;font-size:28px;font-weight:800;letter-spacing:-.02em}
 .now .dur{font-size:17px;font-weight:600;margin-top:4px}
 .now .sub{font-size:13px;color:var(--muted);margin-top:4px}
@@ -197,8 +204,8 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=56">
-<script src="motion.js?v=56" defer></script>
+<link rel="stylesheet" href="glass.css?v=57">
+<script src="motion.js?v=57" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -210,10 +217,11 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 </div>
 <div class="tabbar" id="tabs"><nav aria-label="Розділ">
   <button data-tab="now" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Моніторинг</button>
+  <button data-tab="hist" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg>Історія</button>
   <button data-tab="dtek" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17h2"/></svg>Графік</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=56"></script>
-<script src="svitlo.js?v=56"></script>
+<script src="svitlo-core.js?v=57"></script>
+<script src="svitlo.js?v=57"></script>
 </body>
 </html>
