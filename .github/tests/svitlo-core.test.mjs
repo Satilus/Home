@@ -101,6 +101,11 @@ await (async () => {
     assert.equal(JSON.parse(kv.get('state')).events['9'], undefined);
     assert.ok(puts <= 1, 'лише планова позначка «перевірено» раз на 5 хв');
   });
+  /* заряд АКБ (grid↔charging) при наявному світлі не пише історію */
+  api = mk('grid', null); await W.tick(env, at(14));
+  const n0 = JSON.parse(kv.get('state')).events['2'].length; puts = 0;
+  api = mk('charging', null); await W.tick(env, at(14, 1)); api = mk('grid', null); await W.tick(env, at(14, 2));
+  test('Worker: grid↔charging не пише в KV і не додає подій', () => { assert.equal(puts, 0); assert.equal(JSON.parse(kv.get('state')).events['2'].length, n0); });
   env.SV.put = async () => { throw new Error('KV put() limit exceeded for the day.'); };
   test('Worker: збій запису KV не ламає перевірку', async () => { const r = await W.tick(env, at(13, 55)); assert.ok(!r.error); });
   env.SV.put = put0;

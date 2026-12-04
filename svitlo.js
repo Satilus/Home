@@ -101,7 +101,7 @@ function eventsOf(sec) {
   const ev = SC.clean(((hist && hist.events) || {})[sec] || []);
   const cur = status && (status.sections || []).find(x => x.id === Number(sec));
   const last = ev[ev.length - 1];
-  if (cur && (!last || last[1] !== cur.group || last[2] !== cur.state)) {
+  if (cur && (!last || last[1] !== cur.group || (cur.group === 'off' && last[2] !== cur.state))) {   // grid↔charging історія не пише
     /* історія ще не встигла записати зміну: час від OkLand, інакше — момент перевірки (не «зараз», щоб не скидався) */
     const t = cur.since && (!last || cur.since > last[0]) ? cur.since : Math.max(last ? last[0] + 1 : 0, status.fetched || 0);
     if (t) ev.push([t, cur.group, cur.state]);

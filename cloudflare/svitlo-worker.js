@@ -13,7 +13,12 @@ const ORIGINS = ['https://satilus.github.io'];
 const SUBJ = 'https://satilus.github.io/Home/';
 const KEEP = 40 * 864e5;
 const TRACK = 2;   // Будинок 56 · Секція 3
-const GAP = 12 * 60e3;   // перевірка не запускалась довше — у даних пропуск
+/* Бюджет безплатного KV — 1000 записів/добу. Витрати при поточних налаштуваннях:
+   позначка «перевірено» раз на 15 хв — 96; зміни «світло є/немає» й батареї→«живлення немає» (по 1 запису) — зазвичай 10–40;
+   короткі збої OkLand («немає даних») — до ~40; підписки й тестові пуші — одиниці. Разом ≈ 150–200/добу, тобто запас у 5 разів.
+   Перехід grid↔charging (заряд АКБ, світло є весь час) в історію не пишемо. */
+const BEAT = 15 * 60e3;   // як часто оновлювати позначку «перевірено» без змін
+const GAP = 35 * 60e3;    // перевірка не запускалась довше — у даних пропуск (> BEAT з запасом)
 const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.googleapis\.com)$/;
 
 export default {
@@ -24,7 +29,7 @@ export default {
     const path = new URL(req.url).pathname;
     try {
       /* страховка: якщо щохвилинна перевірка давно не запускалась, запустити її зараз, у фоні */
-      if (req.method === 'GET' && env.SV && (path === '/status' || path === '/history')) ctx.waitUntil((async () => { const st = await env.SV.get('state', { type: 'json' }); if (!st || !st.checked || Date.now() - st.checked > 7 * 60e3) await tick(env); })().catch(() => {}));
+      if (req.method === 'GET' && env.SV && (path === '/status' || path === '/history')) ctx.waitUntil((async () => { const st = await env.SV.get('state', { type: 'json' }); if (!st || !st.checked || Date.now() - st.checked > 20 * 60e3) await tick(env); })().catch(() => {}));
       if (req.method === 'GET' && (path === '/' || path === '/status')) return await liveStatus(ctx, cors);
       if (req.method === 'GET' && path === '/history') {
         const st = env.SV ? await env.SV.get('state', { type: 'json' }) : null;
@@ -111,7 +116,7 @@ export async function tick(env, now = Date.now()) {
     const k = String(s.id), ev = st.events[k] ||= [];
     if (gapFrom && ev.length && ev[ev.length - 1][1] !== 'unk') { ev.push([gapFrom, 'unk', 'gap']); dirty = true; }
     const last = ev[ev.length - 1];
-    if (!last || last[1] !== s.group || last[2] !== s.state) {
+    if (!last || last[1] !== s.group || (s.group === 'off' && last[2] !== s.state)) {   // grid↔charging — не зміна
       const since = Math.max(0, ...s.inverters.filter(i => i.state === s.state).map(i => i.since || 0));   // лише інвертори в тому ж стані
       ev.push([since && since <= now && (!last || since > last[0]) ? since : now, s.group, s.state]); dirty = true;
     }
@@ -125,10 +130,9 @@ export async function tick(env, now = Date.now()) {
     }
   }
   if (st.log && st.log.length > 30) st.log = st.log.slice(-30);
-  /* збій запису в KV не повинен зупиняти пуші */
-  if (dirty || !st.checked || now - st.checked > 5 * 60e3) { st.checked = now; try { await env.SV.put('state', JSON.stringify(st)); } catch (e) { st.err = String(e); } }
-
-  if (!P.subs.length) return { changed: changed.length, sent: 0 };
+  /* стан пишемо ОДИН раз за перевірку — після розсилки (разом із кодами відповіді); збій запису не зупиняє пуші */
+  const save = async () => { if (dirty || changed.length || !st.checked || now - st.checked > BEAT) { st.checked = now; try { await env.SV.put('state', JSON.stringify(st)); } catch (e) {} } };
+  if (!P.subs.length) { await save(); return { changed: changed.length, sent: 0 }; }
   const v = await vapidKeys(env);
   let pdirty = false, sent = 0;
   for (const sub of P.subs) {
@@ -149,7 +153,7 @@ export async function tick(env, now = Date.now()) {
     }
   }
   if (pdirty) { P.subs = P.subs.filter(x => !x.dead); try { await env.SV.put('push', JSON.stringify(P)); } catch (e) {} }
-  if (changed.length) { try { await env.SV.put('state', JSON.stringify(st)); } catch (e) {} }   // коди відповіді пуш-сервісів у журнал
+  await save();
   return { changed: changed.length, sent };
 }
 
@@ -226,14 +230,16 @@ async function hkdf(salt, ikm, info, len) {
   const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, len * 8));
 }
-export async function vapidKeys(env) {
+export let VAPID = null;   // у пам'яті ізолята, щоб не читати KV щохвилини
+async function vapidKeys(env) {
+  if (VAPID) return VAPID;
   let v = await env.SV.get('vapid', { type: 'json' });
   if (!v) {
     const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
     v = { jwk: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64u(await crypto.subtle.exportKey('raw', kp.publicKey)) };
     await env.SV.put('vapid', JSON.stringify(v));
   }
-  return v;
+  return (VAPID = v);
 }
 export async function vapidHeader(endpoint, v) {
   const h = b64u(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
