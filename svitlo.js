@@ -21,7 +21,7 @@ const G = {
 };
 const kind = (group, state) => group === 'on' ? 'on' : group === 'off' ? (state === 'off' ? 'off' : 'battery') : 'unk';
 /* призначення інвертора за назвою: «опалення + вода» — аварійне живлення всієї секції; «Інвертор N.N» — ліфт і відеоспостереження */
-const role = i => /опален|вода/i.test(i.name) ? { n: 1, t: 'Аварійне живлення секції' } : /інвертор\s*\d/i.test(i.name) ? { n: 2, t: 'Ліфт і відеоспостереження' } : { n: 3, t: i.name };
+const role = i => /опален|вода/i.test(i.name) ? { n: 1, t: 'Аварійне живлення' } : /інвертор\s*\d/i.test(i.name) ? { n: 2, t: 'Ліфт і камери' } : { n: 3, t: i.name };
 const svg = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 
 const pad = n => String(n).padStart(2, '0');
@@ -131,7 +131,7 @@ function runStart(sec) { const p = SC.current(eventsOf(sec)); return p ? { t: p.
 function segments(sec, from, to) { return SC.segments(eventsOf(sec), from, to); }
 
 const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? 'щойно' : m < 60 ? m + ' хв тому' : dur(Date.now() - t) + ' тому'; };
-const updText = () => status && status.fetched ? `${status.live ? 'Оновлено наживо з OkLand' : 'Остання перевірка'}: ${when(status.fetched)} · ${ago(status.fetched)}` : 'Ще не перевірялося';
+const updText = () => status && status.fetched ? `${status.live ? 'Оновлено' : 'Остання перевірка'} ${ago(status.fetched)} · ${hm(status.fetched)}` : 'Ще не перевірялося';
 /* ---------- головний індикатор: кільце + анімована іконка для кожного стану ---------- */
 const IND = {
   on: `<svg viewBox="0 0 64 64" aria-hidden="true"><g class="i-rays" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M32 4v6"/><path d="M12.2 12.2l4.2 4.2"/><path d="M51.8 12.2l-4.2 4.2"/><path d="M4 31h6"/><path d="M54 31h6"/></g><path class="i-bulb" d="M32 16a14 14 0 0 0-8.4 25.2c1.6 1.2 2.4 2.8 2.4 4.8v1h12v-1c0-2 .8-3.6 2.4-4.8A14 14 0 0 0 32 16z" fill="currentColor"/><path d="M27 52h10M28.5 57h7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`,
@@ -177,9 +177,7 @@ function changesHtml(list, now) {
 const syncOn = () => { try { return !!(JSON.parse(localStorage.getItem('sync.cfg') || '{}') || {}).token; } catch (_) { return false; } };
 function renderSettings() {
   const c = cfg(), secs = (status && status.sections) || [], s = secs.find(x => x.id === Number(c.sec));
-  let h = `<button class="backbtn" id="backBtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Назад</button>
-  <div class="bigtitle">Налаштування</div>
-  <h2 class="sec">Сповіщення</h2><div class="box" id="pushBox">
+  let h = `<h2 class="sec" style="margin-top:8px">Сповіщення</h2><div class="box" id="pushBox">
     <div class="opt"><div><b>Пуш, коли світло зникає чи з'являється</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
     <div class="opt"><div><b>Попередити про розряд батарей</b><small>Коли заряд опуститься до цього рівня</small></div><select id="lowSel" aria-label="Поріг заряду">${[0, 10, 20, 30, 50].map(v => `<option value="${v}"${Number(c.low) === v ? ' selected' : ''}>${v ? v + '%' : 'ніколи'}</option>`).join('')}</select></div>
     <div class="opt" id="testRow" hidden><div><b>Перевірити сповіщення</b><small>Надішле тестовий пуш на цей пристрій</small></div><button class="testbtn" id="testPush">Надіслати</button></div>
@@ -196,11 +194,12 @@ function renderSettings() {
   clearInterval(tick);
 }
 
+const TTL = { now: 'Моніторинг', hist: 'Історія', dtek: 'Графік', settings: 'Налаштування' };
 function render() {
   const inSet = tab === 'settings';
-  $('#tabs').hidden = inSet; $('#settingsBtn').hidden = inSet;
-  $('#ttl').hidden = inSet;
-  if (inSet) { $('#place').textContent = 'Тю і де світло?'; renderSettings(); return; }
+  $('#tabs').hidden = inSet; $('#settingsBtn').hidden = inSet; $('#backBtn').hidden = !inSet; $('#place').hidden = inSet;
+  $('#ttl').textContent = TTL[tab] || 'Світло';
+  if (inSet) { $('#backLbl').textContent = TTL[prevTab] || 'Назад'; document.documentElement.classList.remove('svone'); renderSettings(); return; }
   document.querySelectorAll('#tabs [data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
   if (tab === 'dtek') { renderDtek(); return; }
   const c = cfg(), secs = (status && status.sections) || [];
@@ -209,22 +208,28 @@ function render() {
   $('#place').textContent = `${s.building} · ${s.name}`;
   const k = kind(s.group, s.state), g = G[k], run = runStart(s.id);
   const stale = status.fetched && Date.now() - status.fetched > 30 * 60e3;
+  const IC = {
+    bolt: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2 5 13.5h6L9.8 22 19 10h-6.2z"/></svg>',
+    lift: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9.5 9.5 12 7l2.5 2.5M9.5 14.5 12 17l2.5-2.5"/></svg>'
+  };
   const bars = [...s.inverters].sort((a, b) => role(a).n - role(b).n).map(i => {
-    const r = role(i), bc = i.battery == null ? '' : i.battery <= 20 ? 'var(--off)' : i.battery <= 50 ? 'var(--bat)' : 'var(--on)';
-    const tail = i.power ? (i.toFull && i.battery < 100 ? 'до повного ≈ ' + i.toFull : 'від мережі') : (i.toEmpty ? 'вистачить ≈ ' + i.toEmpty : '');
-    return `<div class="bat"><div class="row"><span>${esc(r.t)}</span><span>${i.battery != null ? i.battery + '%' : '—'}</span></div><div class="bar"><i style="width:${Math.max(2, i.battery || 0)}%;--bc:${bc}"></i></div>
-      <div class="bsub">${esc([i.name, i.load && 'навантаження ' + i.load, tail].filter(Boolean).join(' · '))}</div></div>`;
+    const r = role(i), lvl = i.battery == null ? 'var(--unk)' : i.battery <= 20 ? 'var(--off)' : i.battery <= 50 ? 'var(--bat)' : 'var(--on)';
+    const tail = i.power ? (i.toFull && i.battery < 100 ? 'до повного ≈ ' + i.toFull : 'від мережі') : (i.toEmpty ? 'вистачить ≈ ' + i.toEmpty : 'від батарей');
+    return `<div class="irow" style="--bc:${lvl}"><span class="ic">${r.n === 1 ? IC.bolt : IC.lift}</span>
+      <div class="bd"><b>${esc(r.t)}</b><small>${esc([tail, i.load].filter(Boolean).join(' · '))}</small></div>
+      <div class="pv"><b>${i.battery != null ? i.battery + '%' : '—'}</b><i style="--w:${Math.max(2, i.battery || 0)}%"></i></div></div>`;
   }).join('');
 
   let h = '', recent = [];
-  if (tab === 'now') h = `<div class="box now solo" data-g="${s.group}" style="--c:${g.c}">
-    ${indicator(k, s)}
-    <h2>${g.t}</h2>
-    ${k === 'battery' ? '<div class="sub ksub">секція працює від батарей</div>' : ''}
-    <div class="dur" id="dur">${run ? (run.exact ? '' : 'понад ') + dur(Date.now() - run.t) : ''}</div>
-    <div class="sub">${run ? (run.exact ? 'з ' : 'щонайменше з ') + when(run.t) : ''}</div>
-    <div class="bats">${bars}</div>
-    <button class="bigbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити дані</button>
+  if (tab === 'now') h = `<div class="mon">
+    <div class="box now" data-g="${s.group}" style="--c:${g.c}">
+      ${indicator(k, s)}
+      <h2>${g.t}</h2>
+      <div class="st">${run ? `<b id="dur">${(run.exact ? '' : 'понад ') + dur(Date.now() - run.t)}</b> · ${run.exact ? 'з' : 'щонайменше з'} ${when(run.t)}` : ''}</div>
+      ${k === 'battery' ? '<div class="st2">Секція працює від батарей</div>' : ''}
+    </div>
+    ${bars ? `<div class="ilist">${bars}</div>` : ''}
+    <button class="tbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити</button>
     <div class="upd" id="updAt">${updText()}</div>
     ${stale ? `<div class="warn">Дані застарілі: остання перевірка ${when(status.fetched)}</div>` : ''}
     ${status.error && status.errorAt > (status.fetched || 0) ? `<div class="warn">Кабінет OkLand не відповідає (${esc(status.error)})</div>` : ''}
