@@ -241,29 +241,18 @@ function render() {
       ${longest ? `<div class="sub muted" style="font-size:13px;margin:-4px 0 12px">Найдовше без світла: ${dur(longest)}</div>` : ''}
       <div class="tl">${Array.from({ length: Math.min(range, 7) }, (_, n) => {
         const d0 = dayStart(now) - n * 864e5, d1 = d0 + 864e5;
-        return `<div class="d">${n === 0 ? 'Сьогодні' : n === 1 ? 'Вчора' : DAYS[new Date(d0).getDay()] + ' ' + new Date(d0).getDate()}</div><div class="track">${segments(s.id, d0, d1).map(x => `<i style="left:${(x.s - d0) / 864e5 * 100}%;width:${(x.e - x.s) / 864e5 * 100}%;background:${G[x.k].c}"></i>`).join('')}</div>`;
+        return `<div class="d">${n === 0 ? 'Сьогодні' : n === 1 ? 'Вчора' : DAYS[new Date(d0).getDay()] + ' ' + new Date(d0).getDate()}</div><div class="track">${segments(s.id, d0, d1).map(x => `<i style="left:${(x.s - d0) / 864e5 * 100}%;width:${(x.e - x.s) / 864e5 * 100}%;background:${G[x.k].c}"></i>`).join('')}${pl.planned.filter(p => p.e > d0 && p.s < d1).map(p => { const a = Math.max(p.s, d0), b = Math.min(p.e, d1); return `<u class="pf" style="left:${(a - d0) / 864e5 * 100}%;width:${(b - a) / 864e5 * 100}%"></u>`; }).join('')}</div>`;
       }).join('')}<div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
-      <div class="legend"><span style="--c:var(--on)">світло є</span><span style="--c:var(--bat)">батареї</span><span style="--c:var(--off)">немає живлення</span><span style="--c:var(--unk)">немає даних</span></div>
-    </div>`;
+      <div class="legend"><span style="--c:var(--on)">світло є</span><span style="--c:var(--bat)">батареї</span><span style="--c:var(--off)">немає живлення</span><span style="--c:var(--unk)">немає даних</span>${pl.planned.length ? '<span class="lplan">за графіком ДТЕК</span>' : ''}</div>`;
 
-    /* графік ДТЕК проти фактичних відключень за той самий період */
+    /* графік ДТЕК проти фактичних відключень — у тому ж блоці, під смугами днів */
     const vp = SC.vsPlan(ev, pl.planned, pl.covered, from, now);
-    h += `<h2 class="sec">Графік проти факту</h2><div class="box">`;
-    if (!vp.coveredMs) h += `<div class="sub muted" style="font-size:14px">Порівняння з'явиться, щойно мине перший день зі збереженим графіком. Графіки ДТЕК зберігаються з ${pl.first ? new Date(pl.first).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' }) : 'сьогодні'} — YASNO показує лише сьогодні й завтра, тож минулі дні наш сервер записує сам.</div>`;
+    h += `<div class="vp"><h3>Графік ДТЕК проти факту</h3>`;
+    if (!vp.coveredMs) h += `<div class="vp-note" style="margin:0">Порівняння з'явиться, щойно мине перший день зі збереженим графіком. Графіки ДТЕК зберігаються з ${pl.first ? new Date(pl.first).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' }) : 'сьогодні'} — YASNO показує лише сьогодні й завтра, тож минулі дні наш сервер записує сам.</div>`;
     else {
       const pct = vp.match == null ? null : Math.round(vp.match * 100), R = 34, C = 2 * Math.PI * R;
-      const ring = `<svg class="vp-ring" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="${R}" class="t"/><circle cx="42" cy="42" r="${R}" class="v" style="stroke-dasharray:${(pct || 0) / 100 * C} ${C}"/></svg>`;
+      const ring = `<svg class="vp-ring" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="${R}" class="t"/>${pct ? `<circle cx="42" cy="42" r="${R}" class="v" style="stroke-dasharray:${pct / 100 * C} ${C}"/>` : ''}</svg>`;
       const chip = (m, word) => m == null ? '<b class="muted">—</b>' : `<b class="${Math.abs(m) <= 10 ? 'ok' : 'late'}">${m === 0 ? 'вчасно' : (m > 0 ? '+' : '−') + Math.abs(m) + ' хв'}</b>`;
-      /* по днях: рамки — відключення за графіком, заливка — коли світла справді не було */
-      const offSegs = SC.segments(ev, from, now, now).filter(x => x.k === 'battery' || x.k === 'off');
-      const rows = pl.covered.filter(c => c.e > from && c.s < now).slice(-7).reverse().map(c => {
-        const d0 = c.s, d1 = c.e, pos = (a, b) => `left:${(a - d0) / 864e5 * 100}%;width:${(b - a) / 864e5 * 100}%`;
-        const fact = offSegs.filter(x => x.e > d0 && x.s < d1).map(x => `<i style="${pos(Math.max(x.s, d0), Math.min(x.e, d1))}"></i>`).join('');
-        const plan = pl.planned.filter(p => p.e > d0 && p.s < d1).map(p => `<u style="${pos(Math.max(p.s, d0), Math.min(p.e, d1))}"></u>`).join('');
-        const lbl = d0 === dayStart(now) ? 'Сьогодні' : d0 === dayStart(now) - 864e5 ? 'Вчора' : DAYS[new Date(d0).getDay()] + ' ' + new Date(d0).getDate();
-        const nowln = d0 === dayStart(now) ? `<em style="left:${(now - d0) / 864e5 * 100}%"></em>` : '';
-        return `<div class="d">${lbl}</div><div class="vp-tr">${fact}${plan}${nowln}</div>`;
-      }).join('');
       h += `<div class="vp-top">
           <div class="vp-gauge">${ring}<div class="vp-pct"><b>${pct == null ? '—' : pct + '%'}</b><small>збіг</small></div></div>
           <div class="vp-facts">
@@ -272,11 +261,9 @@ function render() {
             <div><span>Поза графіком</span><b>${hrs(vp.extraMs)} год</b></div>
           </div>
         </div>
-        <div class="vp-grid">${rows}<div></div><div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
-        <div class="legend"><span class="lplan">за графіком</span><span style="--c:var(--off)">світла не було</span></div>
-        <p class="vp-note">За графіком ${hrs(vp.plannedMs)} год, з них світла справді не було ${hrs(vp.hitMs)} год. «+» — пізніше за графік. Дні з екстреними відключеннями не враховуються.</p>`;
+        <p class="vp-note">За графіком ${hrs(vp.plannedMs)} год, з них світла справді не було ${hrs(vp.hitMs)} год. Рамки на смугах днів — відключення за графіком. «+» — пізніше за графік. Дні з екстреними відключеннями не враховуються.</p>`;
     }
-    h += `</div>`;
+    h += `</div></div>`;
 
     /* останні події */
     recent = SC.periods(ev, now).reverse().slice(0, 12);
