@@ -106,6 +106,15 @@ await (async () => {
   const n0 = JSON.parse(kv.get('state')).events['2'].length; puts = 0;
   api = mk('charging', null); await W.tick(env, at(14, 1)); api = mk('grid', null); await W.tick(env, at(14, 2));
   test('Worker: grid↔charging не пише в KV і не додає подій', () => { assert.equal(puts, 0); assert.equal(JSON.parse(kv.get('state')).events['2'].length, n0); });
+  /* історія графіків ДТЕК: запис лише при зміні, неопублікований графік не затирає збережений */
+  { const d = new Date(Date.now()).toISOString().slice(0, 10) + 'T00:00:00+02:00';
+    const sch = st => ({ today: { date: d, status: st, slots: [{ start: 360, end: 720, type: 'Definite' }, { start: 720, end: 900, type: 'NotPlanned' }] } });
+    puts = 0; const a = await W.saveDtek(env, sch('ScheduleApplies')), b = await W.saveDtek(env, sch('ScheduleApplies')), c = await W.saveDtek(env, { today: { date: d, status: 'WaitingForSchedule', slots: [] } });
+    test('Worker: графік ДТЕК пишеться лише при зміні', () => { assert.equal(a, true); assert.equal(b, false); assert.equal(c, false); assert.equal(puts, 1); assert.deepEqual(JSON.parse(kv.get('dtekHist'))[d.slice(0, 10)].o, [[360, 720]]); }); }
+  /* «Графік проти факту» */
+  { const H = 36e5, d0 = Date.UTC(2026, 11, 9), e = [[d0, 'on', 'grid'], [d0 + 6 * H + 20 * 6e4, 'off', 'battery'], [d0 + 12 * H + 40 * 6e4, 'on', 'grid'], [d0 + 20 * H, 'off', 'battery'], [d0 + 21 * H, 'on', 'grid']];
+    const r = SC.vsPlan(e, [{ s: d0 + 6 * H, e: d0 + 12 * H }], [{ s: d0, e: d0 + 24 * H }], d0, d0 + 24 * H);
+    test('vsPlan: збіг, поза графіком, зсув', () => { assert.equal(r.hitMs, 340 * 6e4); assert.equal(r.extraMs, 100 * 6e4); assert.equal(r.startShift, 20); assert.equal(r.endShift, 40); }); }
   env.SV.put = async () => { throw new Error('KV put() limit exceeded for the day.'); };
   test('Worker: збій запису KV не ламає перевірку', async () => { const r = await W.tick(env, at(13, 55)); assert.ok(!r.error); });
   env.SV.put = put0;

@@ -35,6 +35,7 @@ export default {
         const st = env.SV ? await env.SV.get('state', { type: 'json' }) : null;
         return json({ success: true, events: (st && st.events) || {}, checked: (st && st.checked) || null }, 200, cors);
       }
+      if (req.method === 'GET' && path === '/dtekhist') { const H = env.SV ? await env.SV.get('dtekHist', { type: 'json' }) : null; return json({ success: true, days: H || {} }, 200, cors); }
       if (req.method === 'GET' && path === '/dtek') return await dtek(env, ctx, cors, new URL(req.url).searchParams.has('fresh'));
       if (req.method === 'GET' && path === '/vapid') return json({ pub: (await vapidKeys(env)).pub }, 200, cors);
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
@@ -45,7 +46,10 @@ export default {
     } catch (e) { return json({ success: false, error: String(e && e.message || e).slice(0, 200) }, 500, cors); }
     return new Response('Not found', { status: 404, headers: cors });
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(tick(env)); }
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(tick(env));
+    if (Math.floor(Date.now() / 6e4) % 30 === 0) ctx.waitUntil(recordDtek(env).catch(() => {}));   // графік ДТЕК для «Графік проти факту»
+  }
 };
 
 const json = (o, status, cors) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -182,12 +186,39 @@ async function dtek(env, ctx, cors, fresh) {
   }
   let all;
   try { all = await yj(`${YA}/regions/25/dsos/902/planned-outages`); } catch (e) { return json({ success: false, error: String(e.message || e), group: g.group, address: g.address }, 502, cors); }
+  if (env.SV && all && all[g.group]) ctx.waitUntil(saveDtek(env, all[g.group]).catch(() => {}));
   const body = JSON.stringify({ success: true, group: g.group, address: g.address, source: 'YASNO / ДТЕК Київські електромережі', fetched: Date.now(), schedule: (all && all[g.group]) || null });
   ctx.waitUntil(cache.put(key, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'max-age=300' } })));
   return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
 /* ---------- підписки ---------- */
+/* Історія графіків ДТЕК (YASNO дає лише сьогодні/завтра): KV 'dtekHist' = { 'YYYY-MM-DD': { st, o: [[startMin, endMin], …] } }, 40 днів.
+   Пишемо лише коли графік дня змінився — кілька записів на добу. */
+export async function saveDtek(env, sched) {
+  const H = (await env.SV.get('dtekHist', { type: 'json' })) || {};
+  let dirty = false;
+  for (const k of ['today', 'tomorrow']) {
+    const day = sched[k]; if (!day || !day.date) continue;
+    const key = String(day.date).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
+    if (day.status === 'WaitingForSchedule') continue;   // ще не опубліковано — не затирати
+    const o = (day.slots || []).filter(x => x.type === 'Definite').map(x => [Number(x.start), Number(x.end)]).sort((a, b) => a[0] - b[0]);
+    const v = { st: String(day.status || ''), o };
+    if (JSON.stringify(H[key]) !== JSON.stringify(v)) { H[key] = v; dirty = true; }
+  }
+  const cut = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10);
+  for (const k of Object.keys(H)) if (k < cut) { delete H[k]; dirty = true; }
+  if (dirty) await env.SV.put('dtekHist', JSON.stringify(H));
+  return dirty;
+}
+async function recordDtek(env) {
+  let g = await env.SV.get('dtekGroup', { type: 'json' });
+  if (!g) { g = await lookupGroup(); await env.SV.put('dtekGroup', JSON.stringify(g)); }
+  const all = await yj(`${YA}/regions/25/dsos/902/planned-outages`);
+  if (all && all[g.group]) await saveDtek(env, all[g.group]);
+}
+
 async function subscribe(req, env, cors) {
   const b = await req.json().catch(() => null);
   const sub = b && b.sub, ep = sub && String(sub.endpoint || '');

@@ -36,6 +36,24 @@ const hrs = ms => { const h = ms / 36e5; return h < 10 ? h.toFixed(1).replace('.
 
 let status = cache.get('status'), hist = cache.get('history'), range = 1, tick = null;
 let dday = 'today', prevTab = 'now';
+let dhist = cache.get('dtekhist'), dhistAt = 0;   // збережені графіки ДТЕК минулих днів (для «Графік проти факту»)
+async function loadDhist() {
+  if (Date.now() - dhistAt < 10 * 60e3) return; dhistAt = Date.now();
+  try { const r = await fetch(LIVE + '/dtekhist', { cache: 'no-store' }); const j = await r.json(); if (j && j.success) { dhist = j.days || {}; cache.set('dtekhist', dhist); if (tab === 'hist') render(); } } catch (e) {}
+}
+/* графіки → абсолютні проміжки: planned (відключення, суміжні через північ склеєно), covered (дні з чинним графіком; екстрені — ні) */
+function planOf() {
+  const planned = [], covered = []; let first = null;
+  for (const [k, v] of Object.entries(dhist || {}).sort()) {
+    const d0 = new Date(k + 'T00:00:00').getTime(); if (!Number.isFinite(d0)) continue;
+    first = first == null ? d0 : Math.min(first, d0);
+    if (v.st === 'EmergencyShutdowns') continue;
+    covered.push({ s: d0, e: d0 + 864e5 });
+    for (const [a, b] of v.o || []) { const x = { s: d0 + a * 60e3, e: d0 + b * 60e3 }, l = planned[planned.length - 1]; if (l && x.s <= l.e) l.e = Math.max(l.e, x.e); else planned.push(x); }
+  }
+  return { planned, covered, first };
+}
+const shiftTxt = m => m == null ? '—' : m === 0 ? 'вчасно' : (m > 0 ? '+' : '−') + Math.abs(m) + ' хв';
 let tab = (() => { try { return sessionStorage.getItem('svitlo.tab') || 'now'; } catch (e) { return 'now'; } })(), dtekData = cache.get('dtek');
 
 /* відповідь OkLand → той самий формат, що й status.json зі збирача (.github/scripts/svitlo.mjs) */
@@ -215,17 +233,29 @@ function render() {
   if (tab === 'hist') {
     /* статистика й графік */
     const now = Date.now(), from = dayStart(now) - (range - 1) * 864e5;
-    const ev = eventsOf(s.id), stt = SC.stats(ev, from, now), offMs = stt.offMs, longest = stt.longest;
+    const ev = eventsOf(s.id), stt = SC.stats(ev, from, now), offMs = stt.offMs, longest = stt.longest, pl = planOf();
+    if (!dhist) loadDhist();
     h += `<h2 class="sec">Статистика</h2><div class="box">
       <div class="seg" role="group" aria-label="Період">${[[1, 'Сьогодні'], [7, '7 днів'], [30, '30 днів']].map(([v, t]) => `<button data-range="${v}" aria-pressed="${range === v}">${t}</button>`).join('')}</div>
       <div class="kpis"><div class="kpi"><b>${hrs(offMs)}</b><small>год без світла</small></div><div class="kpi"><b>${stt.count}</b><small>${plural(stt.count, 'відключення', 'відключення', 'відключень')}</small></div><div class="kpi"><b>${stt.share == null ? '—' : Math.round(stt.share * 100) + '%'}</b><small>часу зі світлом</small></div></div>
       ${longest ? `<div class="sub muted" style="font-size:13px;margin:-4px 0 12px">Найдовше без світла: ${dur(longest)}</div>` : ''}
       <div class="tl">${Array.from({ length: Math.min(range, 7) }, (_, n) => {
         const d0 = dayStart(now) - n * 864e5, d1 = d0 + 864e5;
-        return `<div class="d">${n === 0 ? 'Сьогодні' : n === 1 ? 'Вчора' : DAYS[new Date(d0).getDay()] + ' ' + new Date(d0).getDate()}</div><div class="track">${segments(s.id, d0, d1).map(x => `<i style="left:${(x.s - d0) / 864e5 * 100}%;width:${(x.e - x.s) / 864e5 * 100}%;background:${G[x.k].c}"></i>`).join('')}</div>`;
+        return `<div class="d">${n === 0 ? 'Сьогодні' : n === 1 ? 'Вчора' : DAYS[new Date(d0).getDay()] + ' ' + new Date(d0).getDate()}</div><div class="track">${segments(s.id, d0, d1).map(x => `<i style="left:${(x.s - d0) / 864e5 * 100}%;width:${(x.e - x.s) / 864e5 * 100}%;background:${G[x.k].c}"></i>`).join('')}${pl.planned.filter(p => p.e > d0 && p.s < d1).map(p => { const a = Math.max(p.s, d0), b = Math.min(p.e, d1); return `<b class="pl" style="left:${(a - d0) / 864e5 * 100}%;width:${(b - a) / 864e5 * 100}%"></b>`; }).join('')}</div>`;
       }).join('')}<div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
-      <div class="legend"><span style="--c:var(--on)">світло є</span><span style="--c:var(--bat)">батареї</span><span style="--c:var(--off)">немає живлення</span><span style="--c:var(--unk)">немає даних</span></div>
+      <div class="legend"><span style="--c:var(--on)">світло є</span><span style="--c:var(--bat)">батареї</span><span style="--c:var(--off)">немає живлення</span><span style="--c:var(--unk)">немає даних</span>${pl.planned.length ? '<span class="lpl">за графіком ДТЕК</span>' : ''}</div>
     </div>`;
+
+    /* графік ДТЕК проти фактичних відключень за той самий період */
+    const vp = SC.vsPlan(ev, pl.planned, pl.covered, from, now);
+    h += `<h2 class="sec">Графік проти факту</h2><div class="box">`;
+    if (!vp.coveredMs) h += `<div class="sub muted" style="font-size:14px">Порівняння з'явиться, щойно мине перший день зі збереженим графіком. Графіки ДТЕК зберігаються з ${pl.first ? new Date(pl.first).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' }) : 'сьогодні'} — YASNO показує лише сьогодні й завтра, тож минулі дні наш сервер записує сам.</div>`;
+    else {
+      const late = vp.startShift, lateTxt = late == null ? 'немає даних' : late === 0 ? 'вимикають вчасно' : late > 0 ? 'вимикають пізніше' : 'вимикають раніше';
+      h += `<div class="kpis"><div class="kpi"><b>${vp.match == null ? '—' : Math.round(vp.match * 100) + '%'}</b><small>збіг із графіком</small></div><div class="kpi"><b>${hrs(vp.extraMs)}</b><small>год поза графіком</small></div><div class="kpi"><b>${shiftTxt(late)}</b><small>${lateTxt}</small></div></div>
+        <div class="sub muted" style="font-size:13px;margin-top:-2px">За графіком: ${hrs(vp.plannedMs)} год, з них світла справді не було ${hrs(vp.hitMs)} год.${vp.endShift != null ? ` Повертають у середньому ${vp.endShift === 0 ? 'вчасно' : (vp.endShift > 0 ? 'на ' + vp.endShift + ' хв пізніше' : 'на ' + Math.abs(vp.endShift) + ' хв раніше')}.` : ''} Враховано лише дні зі збереженим графіком і без екстрених відключень; «вимикають пізніше/раніше» — у межах ±1,5 год від планового часу.</div>`;
+    }
+    h += `</div>`;
 
     /* останні події */
     recent = SC.periods(ev, now).reverse().slice(0, 12);
@@ -398,7 +428,7 @@ document.addEventListener('click', async e => {
   if (e.target.closest('#settingsBtn')) { prevTab = tab; tab = 'settings'; window.TyuSound && TyuSound.play('tick'); render(); scrollTo({ top: 0 }); return; }
   if (e.target.closest('#backBtn')) { tab = prevTab || 'now'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
   const dd = e.target.closest('[data-dday]'); if (dd) { dday = dd.dataset.dday; window.TyuSound && TyuSound.play('tick'); renderDtek(); return; }
-  const tb = e.target.closest('#tabs [data-tab]'); if (tb) { tab = tb.dataset.tab; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); clearInterval(tick); render(); if (tab === 'dtek') loadDtek(); return; }
+  const tb = e.target.closest('#tabs [data-tab]'); if (tb) { tab = tb.dataset.tab; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); clearInterval(tick); render(); if (tab === 'dtek') loadDtek(); if (tab === 'hist') loadDhist(); return; }
   const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
   const rb = e.target.closest('#refreshBig'); if (rb) {
     if (rb.classList.contains('spin')) return;
