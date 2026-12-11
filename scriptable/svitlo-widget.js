@@ -14,6 +14,8 @@ const MUTED = Color.dynamic(new Color('#6C6C70'), new Color('#98989F'));
 const BG = Color.dynamic(new Color('#FFFFFF'), new Color('#1C1C1E'));
 const TRACK = Color.dynamic(new Color('#E5E5EA'), new Color('#3A3A3C'));
 const T = { on: 'Світло є', battery: 'Світла немає', off: 'Живлення немає', unk: 'Немає даних' };
+/* SF Symbols (у Scriptable — клас SFSymbol); якщо символу немає в цій версії iOS — запасний */
+const sym = n => (SFSymbol.named(n) || SFSymbol.named('bolt.fill')).image;
 const SYM = { on: 'lightbulb.fill', battery: 'battery.75percent', off: 'lightbulb.slash.fill', unk: 'questionmark.circle.fill' };
 
 async function json(url) { const r = new Request(url); r.timeoutInterval = 15; r.headers = { Accept: 'application/json' }; return r.loadJSON(); }
@@ -118,7 +120,7 @@ async function build() {
   if (fam === 'accessoryCircular') {
     w.addAccessoryWidgetBackground = true;
     const st = w.addStack(); st.layoutVertically(); st.centerAlignContent();
-    const im = st.addImage(SF.named(SYM[s.kind]).image); im.imageSize = new Size(20, 20); im.centerAlignImage();
+    const im = st.addImage(sym(SYM[s.kind])); im.imageSize = new Size(20, 20); im.centerAlignImage();
     const t = st.addText(s.kind === 'on' ? 'є' : s.battery != null ? s.battery + '%' : '—'); t.font = Font.boldRoundedSystemFont(12); t.centerAlignText();
     return w;
   }
@@ -134,7 +136,7 @@ async function build() {
   w.backgroundColor = BG;
   w.setPadding(14, 15, 12, 15);
   const top = w.addStack(); top.centerAlignContent();
-  const ic = top.addImage(SF.named(SYM[s.kind]).image); ic.imageSize = new Size(small ? 24 : 26, small ? 24 : 26); ic.tintColor = C[s.kind];
+  const ic = top.addImage(sym(SYM[s.kind])); ic.imageSize = new Size(small ? 24 : 26, small ? 24 : 26); ic.tintColor = C[s.kind];
   top.addSpacer();
   if (s.battery != null) { const p = top.addText(s.battery + '%'); p.font = Font.semiboldRoundedSystemFont(small ? 15 : 17); p.textColor = s.battery <= 20 ? C.off : s.battery <= 50 ? C.battery : INK; }
   w.addSpacer(small ? 6 : 8);
