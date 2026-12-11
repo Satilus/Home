@@ -31,7 +31,9 @@ async function getSection() {
   const ib = ((j.inverters || {}).buildings || []).find(x => x.building === b.building);
   const inv = ((ib && ib.sections || []).find(x => x.id === SEC) || {}).inverters || [];
   const main = inv.find(i => /опален|вода/i.test(i.name || '')) || inv[0] || {};
-  return { place: `${String(b.name).replace('Будинок ', 'Буд. ')} · ${String(s.name).replace('Секція ', 'С')}`, kind: kindOf(s.state, inv.some(i => i.has_power)), battery: typeof main.battery_percent === 'number' ? main.battery_percent : null, left: main.to_empty_text || '' };
+  const lift = inv.find(i => /інвертор\s*\d/i.test(i.name || '') && i !== main);
+  const pct = i => i && typeof i.battery_percent === 'number' ? i.battery_percent : null;
+  return { place: `${String(b.name).replace('Будинок ', 'Буд. ')} · ${String(s.name).replace('Секція ', 'С')}`, kind: kindOf(s.state, inv.some(i => i.has_power)), battery: pct(main), lift: pct(lift), left: main.to_empty_text || '', full: main.to_full_text || '' };
 }
 
 /* історія: початок поточного періоду «є/немає» (короткі «немає даних» < 10 хв не розривають) і смуга сьогоднішнього дня */
@@ -88,14 +90,32 @@ function dtekText(d) {
   return 'Відключень за графіком немає';
 }
 
+/* смуга сьогоднішнього дня з поділками 6/12/18 і позначкою «зараз» */
 function timelineImage(seg, w, h) {
   const dc = new DrawContext(); dc.size = new Size(w, h); dc.opaque = false; dc.respectScreenScale = true;
-  const bg = new Path(); bg.addRoundedRect(new Rect(0, 0, w, h), h / 2, h / 2); dc.addPath(bg); dc.setFillColor(new Color('#8E8E93', 0.3)); dc.fillPath();
-  for (const s of seg) { const p = new Path(); p.addRect(new Rect(s.a * w, 0, Math.max(1, (s.b - s.a) * w), h)); dc.addPath(p); dc.setFillColor(C[s.k]); dc.fillPath(); }
-  const nx = ((Date.now() - new Date().setHours(0, 0, 0, 0)) / 864e5) * w;
-  const n = new Path(); n.addRect(new Rect(Math.min(w - 2, nx), 0, 2, h)); dc.addPath(n); dc.setFillColor(Color.white()); dc.fillPath();
+  const r = h / 2, clip = new Path(); clip.addRoundedRect(new Rect(0, 0, w, h), r, r);
+  dc.addPath(clip); dc.setFillColor(new Color('#8E8E93', 0.28)); dc.fillPath();
+  for (const s of seg) { const p = new Path(); p.addRoundedRect(new Rect(s.a * w, 0, Math.max(2, (s.b - s.a) * w), h), r, r); dc.addPath(p); dc.setFillColor(C[s.k]); dc.fillPath(); }
+  for (const q of [0.25, 0.5, 0.75]) { const t = new Path(); t.addRect(new Rect(q * w - 0.5, 0, 1, h)); dc.addPath(t); dc.setFillColor(new Color('#000000', 0.18)); dc.fillPath(); }
+  const nx = Math.min(w - 3, ((Date.now() - new Date().setHours(0, 0, 0, 0)) / 864e5) * w);
+  const n = new Path(); n.addRoundedRect(new Rect(nx - 1.5, -1, 3, h + 2), 1.5, 1.5); dc.addPath(n); dc.setFillColor(Color.white()); dc.fillPath();
   return dc.getImage();
 }
+/* кільце заряду (як «Батареї» в iOS): дуга від 12 години за годинниковою стрілкою */
+function ringImage(pct, color, size, line) {
+  const dc = new DrawContext(); dc.size = new Size(size, size); dc.opaque = false; dc.respectScreenScale = true;
+  const c = size / 2, R = c - line / 2;
+  const arc = (from, to, col) => {
+    const pts = [], n = Math.max(2, Math.ceil((to - from) * 120));
+    for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + 2 * Math.PI * (from + (to - from) * i / n); pts.push(new Point(c + R * Math.cos(a), c + R * Math.sin(a))); }
+    const p = new Path(); p.addLines(pts); dc.addPath(p); dc.setStrokeColor(col); dc.setLineWidth(line); dc.strokePath();
+    for (const q of [pts[0], pts[pts.length - 1]]) { const d = new Path(); d.addEllipse(new Rect(q.x - line / 2, q.y - line / 2, line, line)); dc.addPath(d); dc.setFillColor(col); dc.fillPath(); }
+  };
+  arc(0, 0.999, new Color('#8E8E93', 0.3));
+  if (pct > 0) arc(0, Math.min(0.999, pct / 100), color);
+  return dc.getImage();
+}
+const lvl = p => p == null ? C.unk : p <= 20 ? C.off : p <= 50 ? C.battery : C.on;
 
 async function load() {
   try {
@@ -110,42 +130,86 @@ async function load() {
   }
 }
 
+function bg(kind) {
+  /* легкий відтінок кольору стану поверх системного фону — читається з першого погляду */
+  const g = new LinearGradient(); g.locations = [0, 1];
+  const tint = { on: ['#E8F8EC', '#10301A'], battery: ['#FFF3E0', '#33240C'], off: ['#FFE9E7', '#3A1412'], unk: ['#F2F2F7', '#1C1C1E'] }[kind];
+  g.colors = [Color.dynamic(new Color(tint[0]), new Color(tint[1])), BG];
+  return g;
+}
+function text(stack, str, font, color, opts = {}) {
+  const t = stack.addText(str); t.font = font; t.textColor = color; t.lineLimit = opts.lines || 1; t.minimumScaleFactor = opts.scale || 0.75;
+  return t;
+}
+
 async function build() {
   const s = await load(), fam = config.widgetFamily || 'medium';
   const w = new ListWidget(); w.url = APP;
   w.refreshAfterDate = new Date(Date.now() + 5 * 60e3);
   const durTxt = s.start ? (s.exact ? '' : 'понад ') + dur(Date.now() - s.start) : '';
   const dtk = dtekText(s.dtek);
+  const pct = s.kind === 'on' && s.battery == null ? null : s.battery;
 
+  /* --- екран блокування --- */
   if (fam === 'accessoryCircular') {
     w.addAccessoryWidgetBackground = true;
-    const st = w.addStack(); st.layoutVertically(); st.centerAlignContent();
-    const im = st.addImage(sym(SYM[s.kind])); im.imageSize = new Size(20, 20); im.centerAlignImage();
-    const t = st.addText(s.kind === 'on' ? 'є' : s.battery != null ? s.battery + '%' : '—'); t.font = Font.boldRoundedSystemFont(12); t.centerAlignText();
+    const z = w.addStack(); z.size = new Size(60, 60); z.backgroundImage = ringImage(pct == null ? 0 : pct, Color.white(), 60, 5);
+    z.layoutVertically(); z.centerAlignContent();
+    const r1 = z.addStack(); r1.addSpacer(); const im = r1.addImage(sym(SYM[s.kind])); im.imageSize = new Size(16, 16); im.tintColor = Color.white(); r1.addSpacer();
+    const r2 = z.addStack(); r2.addSpacer(); text(r2, pct != null ? pct + '%' : (s.kind === 'on' ? 'є' : '—'), Font.boldRoundedSystemFont(13), Color.white()); r2.addSpacer();
     return w;
   }
   if (fam === 'accessoryInline') { w.addText(`${T[s.kind]}${durTxt ? ' · ' + durTxt : ''}`); return w; }
   if (fam === 'accessoryRectangular') {
-    const t = w.addText(`${T[s.kind]}${durTxt ? ' · ' + durTxt : ''}`); t.font = Font.boldSystemFont(14); t.lineLimit = 1; t.minimumScaleFactor = 0.8;
-    if (s.kind !== 'on' && s.battery != null) { const b = w.addText(`Заряд ${s.battery}%${s.left ? ' · ≈ ' + s.left : ''}`); b.font = Font.systemFont(12); b.lineLimit = 1; }
-    if (dtk) { const d = w.addText(dtk); d.font = Font.systemFont(12); d.lineLimit = 1; d.minimumScaleFactor = 0.8; }
+    const h1 = w.addStack(); h1.centerAlignContent();
+    const im = h1.addImage(sym(SYM[s.kind])); im.imageSize = new Size(14, 14); h1.addSpacer(4);
+    text(h1, T[s.kind], Font.boldSystemFont(15), Color.white());
+    text(w, durTxt ? (s.kind === 'on' ? 'уже ' : '') + durTxt : s.place, Font.mediumSystemFont(13), Color.white());
+    text(w, s.kind !== 'on' && pct != null ? `Заряд ${pct}%${s.left ? ' · ≈ ' + s.left : ''}` : (dtk || ' '), Font.systemFont(12), Color.white());
     return w;
   }
 
+  /* --- головний екран --- */
   const small = fam === 'small';
-  w.backgroundColor = BG;
-  w.setPadding(14, 15, 12, 15);
+  w.backgroundGradient = bg(s.kind);
+  w.setPadding(14, 14, 13, 14);
+
+  /* верх: значок у кольоровому колі ··· кільце заряду */
   const top = w.addStack(); top.centerAlignContent();
-  const ic = top.addImage(sym(SYM[s.kind])); ic.imageSize = new Size(small ? 24 : 26, small ? 24 : 26); ic.tintColor = C[s.kind];
+  const icb = top.addStack(); icb.size = new Size(34, 34); icb.cornerRadius = 17; icb.backgroundColor = C[s.kind]; icb.centerAlignContent();
+  const ic = icb.addImage(sym(SYM[s.kind])); ic.imageSize = new Size(19, 19); ic.tintColor = Color.white();
   top.addSpacer();
-  if (s.battery != null) { const p = top.addText(s.battery + '%'); p.font = Font.semiboldRoundedSystemFont(small ? 15 : 17); p.textColor = s.battery <= 20 ? C.off : s.battery <= 50 ? C.battery : INK; }
-  w.addSpacer(small ? 6 : 8);
-  const tt = w.addText(T[s.kind]); tt.font = Font.boldSystemFont(small ? 19 : 22); tt.textColor = C[s.kind]; tt.minimumScaleFactor = 0.7; tt.lineLimit = 1;
-  if (durTxt) { const d = w.addText((s.kind === 'on' ? 'уже ' : '') + durTxt + (small ? '' : ' · з ' + hm(s.start))); d.font = Font.mediumSystemFont(small ? 13 : 14); d.textColor = INK; d.lineLimit = 1; d.minimumScaleFactor = 0.8; }
-  if (!small && s.kind !== 'on' && s.left) { const l = w.addText('Батарей вистачить ≈ ' + s.left); l.font = Font.systemFont(13); l.textColor = MUTED; l.lineLimit = 1; }
+  if (pct != null) {
+    const rg = top.addStack(); rg.size = new Size(40, 40); rg.backgroundImage = ringImage(pct, lvl(pct), 40, 4.5); rg.centerAlignContent();
+    text(rg, String(pct), Font.boldRoundedSystemFont(13), INK);
+  }
+
   w.addSpacer();
-  if (!small && s.seg && s.seg.length) { const im = w.addImage(timelineImage(s.seg, 300, 6)); im.imageSize = new Size(300, 6); w.addSpacer(6); }
-  const foot = w.addText(s.stale ? '⚠︎ Немає звʼязку · ' + hm(s.at) : (dtk || s.place)); foot.font = Font.systemFont(small ? 11 : 12); foot.textColor = MUTED; foot.lineLimit = small ? 2 : 1; foot.minimumScaleFactor = 0.8;
+  /* головне: стан і скільки триває */
+  text(w, T[s.kind], Font.semiboldSystemFont(small ? 15 : 16), INK);
+  if (durTxt) text(w, durTxt, Font.boldRoundedSystemFont(small ? 24 : 28), C[s.kind], { scale: 0.6 });
+  else text(w, ' ', Font.systemFont(small ? 24 : 28), INK);
+
+  if (small) {
+    w.addSpacer(2);
+    text(w, s.stale ? '⚠︎ Немає звʼязку' : (dtk ? dtk.replace(' за графіком', '') : s.place), Font.systemFont(11), MUTED, { lines: 2 });
+    return w;
+  }
+
+  /* середній: рядок деталей і смуга дня */
+  const det = w.addStack(); det.centerAlignContent();
+  const parts = [];
+  if (s.start) parts.push('з ' + hm(s.start));
+  if (s.kind === 'battery' || s.kind === 'off') { if (s.left) parts.push('батарей ≈ ' + s.left); }
+  else if (s.kind === 'on' && s.full && pct != null && pct < 100) parts.push('до повного ≈ ' + s.full);
+  if (s.lift != null) parts.push('ліфт ' + s.lift + '%');
+  text(det, parts.join(' · ') || s.place, Font.systemFont(12), MUTED);
+  w.addSpacer(8);
+  if (s.seg && s.seg.length) { const im = w.addImage(timelineImage(s.seg, 296, 7)); im.imageSize = new Size(296, 7); w.addSpacer(5); }
+  const ft = w.addStack(); ft.centerAlignContent();
+  text(ft, s.stale ? '⚠︎ Немає звʼязку · ' + hm(s.at) : dtk || ' ', Font.mediumSystemFont(11), s.stale ? C.off : MUTED);
+  ft.addSpacer();
+  text(ft, s.place, Font.systemFont(11), MUTED);
   return w;
 }
 
