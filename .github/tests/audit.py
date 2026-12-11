@@ -69,7 +69,10 @@ async def run_device(p, name, vp, scheme, reduce=False, deep=True):
     check(f"{tag} новинки завантажились", await pg.locator("#news .card").count()>0)
     # додати новинку
     if await pg.locator("#news .add:not([disabled])").count():
-        await pg.locator("#news .add:not([disabled])").first.tap(); await pg.wait_for_timeout(400)
+        add = pg.locator("#news .add:not([disabled])").first
+        # кнопка може опинитися під плаваючою панеллю вкладок (залежить від живих даних TVmaze) — ставимо її в центр екрана
+        await add.evaluate("e => e.scrollIntoView({block: 'center'})"); await pg.wait_for_timeout(300)
+        await add.tap(); await pg.wait_for_timeout(400)
         check(f"{tag} «+» у новинках додає в план", "додано" in (await pg.locator("#toast").text_content() or ""))
     # налаштування
     await pg.locator("#btnSettings").tap(); await pg.wait_for_timeout(700)
