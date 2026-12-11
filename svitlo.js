@@ -194,7 +194,7 @@ function renderSettings() {
   clearInterval(tick);
 }
 
-const TTL = { now: 'Моніторинг', hist: 'Історія', dtek: 'Графік', settings: 'Налаштування' };
+const TTL = { now: 'Моніторинг', hist: 'Історія', dtek: 'Графік', home: 'Дім', settings: 'Налаштування' };
 function render() {
   const inSet = tab === 'settings';
   $('#tabs').hidden = inSet; $('#settingsBtn').hidden = inSet; $('#backBtn').hidden = !inSet; $('#place').hidden = inSet;
@@ -207,6 +207,12 @@ function render() {
   if (!s) { $('#app').innerHTML = '<div class="box muted">Секцій у даних немає.</div>'; return; }
   $('#place').textContent = `${s.building} · ${s.name}`;
   const k = kind(s.group, s.state), g = G[k], run = runStart(s.id);
+  if (tab === 'home') {
+    document.documentElement.classList.remove('svone'); clearInterval(tick); $('#place').textContent = 'Квартира · резервне живлення';
+    const now = Date.now();
+    $('#app').innerHTML = window.SvitloHome ? SvitloHome.html(k, SC.segments(eventsOf(s.id), now - 864e5, now, now), now) : '';
+    return;
+  }
   const stale = status.fetched && Date.now() - status.fetched > 30 * 60e3;
   const IC = {
     bolt: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2 5 13.5h6L9.8 22 19 10h-6.2z"/></svg>',

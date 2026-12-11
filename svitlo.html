@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<script src="shared.js?v=61"></script>
+<script src="shared.js?v=62"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -189,6 +189,49 @@ h2.sec{font-size:22px;font-weight:700;letter-spacing:-.01em;margin:28px 4px 10px
 .kpi{background:var(--fill);border-radius:16px;padding:10px;text-align:center}
 .kpi b{display:block;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .kpi small{font-size:11px;color:var(--muted);font-weight:600}
+.demo-note{font-size:13px;line-height:1.4;color:var(--muted);background:color-mix(in srgb,var(--tint) 10%,transparent);border-radius:14px;padding:10px 12px;margin:0 0 12px}
+.demo-note b{display:inline-block;margin-right:6px;padding:1px 7px;border-radius:999px;background:var(--tint);color:#fff;font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+.hm-hero{display:flex;flex-direction:column;align-items:center;padding:20px 16px 18px}
+.hm-g{position:relative;width:176px;height:176px}
+.hm-ring{width:100%;height:100%;transform:rotate(-90deg)}
+.hm-ring circle{fill:none;stroke-width:13;stroke-linecap:round}
+.hm-ring .t{stroke:var(--fill)}.hm-ring .v{transition:stroke-dasharray 1s cubic-bezier(.32,.72,0,1)}
+.hm-pct{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.hm-pct b{font-size:48px;font-weight:800;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.hm-pct b span{font-size:22px;font-weight:700;margin-left:1px}
+.hm-pct small{font-size:13px;color:var(--muted);margin-top:4px}
+.hm-mode{font-size:20px;font-weight:700;margin-top:14px;text-align:center}
+.hm-eta{font-size:15px;color:var(--muted);margin-top:2px}
+.flow{display:grid;grid-template-columns:1fr 28px 1fr 28px 1fr;grid-template-rows:auto 34px auto;align-items:center;justify-items:center}
+.fn{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0}
+.fn .fi{width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#fff;background:var(--fc)}
+.fn .fi svg{width:24px;height:24px}
+.fn b{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.fn small{font-size:12px;color:var(--muted)}
+.fn.g{--fc:#5856D6}.fn.i{--fc:var(--tint)}.fn.h{--fc:var(--on)}.fn.b{--fc:var(--bat);grid-column:3;grid-row:3}
+.fn.idle .fi{background:var(--fill);color:var(--muted)}
+.fl{display:block;align-self:center;background:var(--fill);border-radius:2px;position:relative;overflow:hidden}
+.fl.h{width:100%;height:3px;margin-bottom:34px}
+.fl.v{grid-column:3;grid-row:2;width:3px;height:100%}
+.fl.run{background:repeating-linear-gradient(90deg,var(--tint) 0 6px,transparent 6px 11px);background-size:22px 3px;animation:flowx 1s linear infinite}
+.fl.v.run{background:repeating-linear-gradient(180deg,var(--bat) 0 6px,transparent 6px 11px);background-size:3px 22px;animation:flowup 1s linear infinite}
+.fl.v.run.down{animation:flowdown 1s linear infinite;background-image:repeating-linear-gradient(180deg,var(--on) 0 6px,transparent 6px 11px)}
+@keyframes flowx{to{background-position:22px 0}}@keyframes flowdown{to{background-position:0 22px}}@keyframes flowup{to{background-position:0 -22px}}
+@media (prefers-reduced-motion:reduce){.fl.run{animation:none!important}}
+.hm-list .irow{min-height:44px}.hm-list .hv{font-size:17px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.cells{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;align-items:end}
+.cell{display:flex;flex-direction:column;align-items:center;gap:4px}
+.cell i{display:block;width:100%;height:64px;border-radius:7px;background:var(--fill);position:relative;overflow:hidden}
+.cell i::after{content:"";position:absolute;left:0;right:0;bottom:0;height:var(--h);background:var(--on);border-radius:7px}
+.cell.lo i::after{background:var(--bat)}.cell.hi i::after{background:var(--tint)}
+.cell b{font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.cell small{font-size:11px;color:var(--muted)}
+.cdelta{font-size:13px;color:var(--muted);margin-top:12px}
+.hm-spark{width:100%;height:64px;display:block}
+.hm-spark .l{fill:none;stroke:var(--on);stroke-width:2.5;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.hm-spark .a{fill:color-mix(in srgb,var(--on) 18%,transparent)}
+.hm-spark .g{stroke:var(--sep);stroke-width:1;vector-effect:non-scaling-stroke}
+.hm-spark + .ax{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px}
 .vp{margin-top:16px;padding-top:14px;border-top:.5px solid var(--sep)}
 .vp h3{margin:0 0 12px;font-size:15px;font-weight:700}
 .tl .track .pf{position:absolute;top:0;bottom:0;border:2px solid var(--ink);border-radius:6px;opacity:.7;box-sizing:border-box;pointer-events:none}
@@ -242,14 +285,14 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=61">
+<link rel="stylesheet" href="glass.css?v=62">
 <style>
 /* акцент — системний синій: червоний у застосунку означає «немає живлення», тож кнопки й вибір не мають бути червоними (Apple HIG) */
 :root,:root[data-theme]{--tint:#007AFF}
 @media (prefers-color-scheme:dark){:root,:root[data-theme]{--tint:#0A84FF}}
 html.svone .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
 </style>
-<script src="motion.js?v=61" defer></script>
+<script src="motion.js?v=62" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -263,9 +306,11 @@ html.svone .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))!importa
   <button data-tab="now" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Моніторинг</button>
   <button data-tab="hist" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg>Історія</button>
   <button data-tab="dtek" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17h2"/></svg>Графік</button>
+  <button data-tab="home" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>Дім</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=61"></script>
-<script src="svitlo.js?v=61"></script>
+<script src="svitlo-core.js?v=62"></script>
+<script src="svitlo-home.js?v=62"></script>
+<script src="svitlo.js?v=62"></script>
 </body>
 </html>
