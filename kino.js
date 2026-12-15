@@ -5,7 +5,8 @@ const stripHtml = h => { try { return new DOMParser().parseFromString(String(h||
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e){ return d; } }, set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} } };
 const STAR = '<svg width="12" height="12" viewBox="0 0 24 24" fill="var(--star)" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>';
 const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-const LABEL = { watching:'Дивлюся', planned:'Планую', watched:'Переглянуто' };
+const LABEL = { watching:'Дивлюся', planned:'Планую', watched:'Переглянуто', trash:'Розчарування' };
+const TRASH = '👎';
 const TYPE = { movie:'Фільм', series:'Серіал', anime:'Аніме' };
 const TINTS = ['#5E5CE6','#FF9F0A','#30B0C7','#FF375F','#32D74B','#BF5AF2','#0A84FF','#AC8E68'];
 const tint = id => { let h=0; for (const c of id) h=(h*31+c.charCodeAt(0))%997; return TINTS[h%TINTS.length]; };
@@ -217,7 +218,9 @@ const TYPE_ICON = (() => { const sv = d => `<svg width="22" height="22" viewBox=
 function render(){
   $('#types').innerHTML = [['movie','Фільми'],['series','Серіали'],['anime','Аніме']].map(([k,l]) => `<button aria-pressed="${ui.type===k}" data-type="${k}">${TYPE_ICON[k]}<span>${l}</span></button>`).join('');
   const ofType = items.filter(i => i.type === ui.type);
-  $('#statuses').innerHTML = ['watching','planned','watched'].map(k => `<button aria-pressed="${ui.status===k}" data-status="${k}">${LABEL[k]} ${ofType.filter(i=>i.status===k).length}</button>`).join('');
+  const nTrash = ofType.filter(i => i.status === 'trash').length;
+  if (ui.status === 'trash' && !nTrash) ui.status = 'watched';
+  $('#statuses').innerHTML = ['watching','planned','watched'].concat(nTrash ? ['trash'] : []).map(k => `<button aria-pressed="${ui.status===k}" data-status="${k}"${k === 'trash' ? ' class="trash" aria-label="Розчарування ' + nTrash + '"' : ''}>${k === 'trash' ? TRASH : LABEL[k]} ${ofType.filter(i=>i.status===k).length}</button>`).join('');
   let shown = ofType.filter(i => i.status === ui.status);
   const q = (ui.q || '').trim().toLowerCase();
   if (q) shown = shown.filter(i => (i.title + ' ' + (i.orig || '')).toLowerCase().includes(q));
@@ -326,6 +329,7 @@ function openMenu(item, id){
       ${opt('watching', 'Дивлюся', it.status === 'watching' ? '✓' : '▶︎')}
       ${opt('planned', 'Планую', it.status === 'planned' ? '✓' : '＋')}
       ${opt('watched', 'Переглянуто', it.status === 'watched' ? '✓' : '◉')}
+      ${it.status === 'trash' ? opt('untrash', 'Повернути з розчарувань', '↩︎') : opt('trash', 'Розчарування', TRASH)}
       <i></i>
       ${opt('open', 'Відкрити картку', '›')}
       ${opt('share', 'Поділитися', '↗')}
@@ -346,7 +350,8 @@ function openMenu(item, id){
     if (Date.now() - openedAt < 500) return;   /* «натискання» від того самого пальця, що відкрив меню */
     closeMenu();
     if (k === 'x') return;
-    if (['watching', 'planned', 'watched'].includes(k)) { if (it.status !== k) setStatus(id, k); }
+    if (['watching', 'planned', 'watched', 'trash'].includes(k)) { if (it.status !== k) setStatus(id, k); }
+    else if (k === 'untrash') untrash(id);
     else if (k === 'open') openSheet(id);
     else if (k === 'share') shareItem(it);
     else if (k === 'del') { undoSnap = JSON.stringify(items); items = items.filter(i => i.id !== id); removed.push(id); store.set('lists.removed', removed); save(); render(); toast(`«${it.title}» видалено`); }
@@ -368,10 +373,13 @@ function setStatus(id, next, ep){
   const it = items.find(i => i.id === id); if (!it) return;
   undoSnap = JSON.stringify(items);
   if (next === 'watched' && it.status !== 'watched') { it.prev = it.status; it.watchedAt = Date.now(); }
+  if (next === 'trash' && it.status !== 'trash') { it.prevT = it.status; it.trashedAt = Date.now(); }
+  if (next !== 'trash') delete it.trashedAt;
   it.status = next; if (ep != null) it.ep = ep;
   save(); render(); toast(`«${it.title}» → ${LABEL[next]}`); window.TyuSound && TyuSound.play('click');
   if (!$('#ov').hidden && $('#ov').dataset.id === id) openSheet(id);
 }
+const untrash = id => { const it = items.find(i => i.id === id); setStatus(id, it.prevT && it.prevT !== 'trash' ? it.prevT : 'planned'); };
 const unwatch = id => { const it = items.find(i => i.id === id); setStatus(id, it.prev && it.prev !== 'watched' ? it.prev : 'planned'); };
 $('#toastUndo').onclick = () => { if (undoSnap) { items = JSON.parse(undoSnap); undoSnap = null; save(); render(); if (!$('#ov').hidden && $('#ov').dataset.id) openSheet($('#ov').dataset.id); } $('#toast').hidden = true; };
 
@@ -697,7 +705,7 @@ async function openCol(k){
       <div class="col-list">${rows.map((r, n) => { const st = r.it ? r.it.status : ''; const src = r.it ? (meta[r.it.id] || {}).poster : r.p.poster;
         return `<div class="col-r">${r.it ? `<button class="col-o" data-open="${esc(r.it.id)}">` : '<span class="col-o">'}<span class="poster" style="background:${tint(r.p.title)}">${esc(initials(r.p.title))}${src ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" data-ok data-rm>` : ''}</span>
           <span class="col-i"><b>${esc(r.it ? r.it.title : r.p.title)}</b><small>${esc(r.p.year || yearOf(r.it && r.it.year))}</small></span>${r.it ? '</button>' : '</span>'}
-          ${st === 'watched' ? `<span class="st ok">✓ Переглянуто${r.it.pep ? ' ' + (r.it.pep === 5 ? '🔥' : '🌶️'.repeat(r.it.pep)) : ''}</span>` : st === 'watching' ? '<span class="st w">Дивлюся</span>' : st === 'planned' ? '<span class="st p">У планах</span>'
+          ${st === 'watched' ? `<span class="st ok">✓ Переглянуто${r.it.pep ? ' ' + (r.it.pep === 5 ? '🔥' : '🌶️'.repeat(r.it.pep)) : ''}</span>` : st === 'watching' ? '<span class="st w">Дивлюся</span>' : st === 'planned' ? '<span class="st p">У планах</span>' : st === 'trash' ? '<span class="st p">' + TRASH + ' Розчарування</span>'
             : `<button class="st add2" data-coladd="${n}">＋ У плани</button>`}</div>`; }).join('')}</div>
       <p class="hint">${tmdbKey ? 'Дані: TMDB.' : 'Дані: Вікідані й Вікіпедія. Російські фільми відфільтровано.'}</p>`;
     $('#sheet').querySelectorAll('img').forEach(i => { if (i.complete && i.naturalWidth) i.classList.add('ok'); });
@@ -764,6 +772,7 @@ function applySeen(it, data, opts){
   const cnt = airedEps.filter(e => seen.has(epKey(e))).length;
   it.ep = cnt; it.total = data.ended ? data.eps.length : airedEps.length;
   let next = it.status;
+  if (it.status === 'trash') { save(); render(); return false; }   /* відмітки серій не витягують із розчарувань */
   if (cnt === 0) next = it.status === 'watched' ? 'planned' : it.status;
   else if (cnt === airedEps.length && data.ended) next = 'watched';
   else next = 'watching';
@@ -851,7 +860,10 @@ function openSheet(id){
     ${it.status === 'watching' && total && !(epCache[id] && epCache[id].eps.length) ? `<div class="row box" id="epStep" style="padding:8px 8px 8px 16px"><span>Серія ${it.ep||0} з ${total}</span><div class="stepper"><button data-ep="-1" aria-label="Мінус серія">−</button><button data-ep="1" aria-label="Плюс серія">+</button></div></div>` : ''}
     <div><div class="lbl" style="padding:0 4px 8px">Статус</div>
       <div class="seg" role="group" aria-label="Статус" style="max-width:none">${['watching','planned','watched'].map(k => `<button aria-pressed="${it.status===k}" data-set="${k}">${LABEL[k]}</button>`).join('')}</div></div>
-    ${it.status === 'watched' ? `<button class="big back" data-unwatch>Повернути в «${LABEL[back]}»</button>` : `<button class="big go" data-watch>✓ Позначити переглянутим</button>`}
+    ${it.status === 'trash' ? `<div class="box trashbox"><h3 style="margin:0">${TRASH} Розчарування</h3><p>Не зайшло. Лежить окремо від інших списків і не потрапляє в підбірки.${it.trashedAt ? ' Позначено ' + new Date(it.trashedAt).toLocaleDateString('uk-UA', {day:'numeric', month:'long', year:'numeric'}) : ''}</p></div>
+      <button class="big back" data-untrash>Повернути в «${LABEL[it.prevT && it.prevT !== 'trash' ? it.prevT : 'planned']}»</button>`
+    : it.status === 'watched' ? `<button class="big back" data-unwatch>Повернути в «${LABEL[back]}»</button>` : `<button class="big go" data-watch>✓ Позначити переглянутим</button>`}
+    ${it.status !== 'trash' ? `<button class="big del" data-trash>${TRASH} Розчарування — не зайшло</button>` : ''}
     <div id="extras">${extrasHTML(extrasCache[id] && (extrasCache[id].shots.length || extrasCache[id].cast.length) ? extrasCache[id] : null)}</div>
     <div id="more" class="more">${moreHTML(it, moreCache[id])}</div>
     <div class="box" style="display:flex;flex-direction:column;gap:10px"><h3 style="margin:0">Нотатка</h3>
@@ -881,6 +893,8 @@ $('#sheet').addEventListener('click', async e => {
     const h = b.closest('.box').querySelector('h3'); if (h) h.textContent = 'Мій рейтинг' + (it.pep === 5 ? ' · вогонь!' : it.pep ? ' · ' + it.pep + ' з 5' : '');
     document.querySelectorAll(`[data-r="${CSS.escape(id)}"]`).forEach(el => { el.innerHTML = STAR + esc(ratingOf(it).v) + (it.pep ? `<span class="mine" title="Мій рейтинг"><span class="peps">${'🌶️'.repeat(Math.min(it.pep, 4)) + (it.pep === 5 ? '🔥' : '')}</span></span>` : ''); }); }
   else if (b.dataset.watch !== undefined) setStatus(id, 'watched');
+  else if (b.dataset.trash !== undefined) setStatus(id, 'trash');
+  else if (b.dataset.untrash !== undefined) untrash(id);
   else if (b.dataset.unwatch !== undefined) unwatch(id);
   else if (b.dataset.ep && it) { delete it.seen; const total = it.total || (meta[id]||{}).episodes; const n = Math.max(0, (it.ep||0) + Number(b.dataset.ep)); if (total && n >= total) { it.total = total; setStatus(id, 'watched', total); } else setStatus(id, 'watching', n); }
   else if (b.dataset.refresh !== undefined && it) { b.textContent = 'Оновлюю…'; await loadMeta(it, true); render(); openSheet(id); }
@@ -954,7 +968,8 @@ function addFound(i){
   const f = found[Number(i)]; if (!f) return;
   const it = { id: 'u' + Date.now().toString(36), type: ui.type, status: 'planned', title: f.title, orig: f.orig, year: f.year, imdb: '', overview: '' };
   if (f.tvm) it.tvm = f.tvm; if (f.ani) it.ani = f.ani; if (f.wt) it.wt = f.wt;
-  if (items.some(x => x.type === it.type && ((it.tvm && x.tvm === it.tvm) || (it.ani && x.ani === it.ani) || (normT(x.title) === normT(it.title) && yearOf(x.year) === yearOf(it.year))))) { toast(`«${f.title}» уже є в списку`); return; }
+  const dup = items.find(x => x.type === it.type && ((it.tvm && x.tvm === it.tvm) || (it.ani && x.ani === it.ani) || (normT(x.title) === normT(it.title) && yearOf(x.year) === yearOf(it.year))));
+  if (dup) { toast(dup.status === 'trash' ? `«${f.title}» лежить у розчаруваннях ${TRASH}` : `«${f.title}» уже є в списку`); return; }
   if (f.poster) meta[it.id] = { poster: f.poster, t: 0 };
   undoSnap = null;
   items.unshift(it); ui.status = 'planned'; save(); closeSheet(); render(); toast(`«${f.title}» додано в «Планую»`); window.TyuSound && TyuSound.play('pop');
