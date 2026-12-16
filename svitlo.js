@@ -373,6 +373,15 @@ function renderDtek() {
     const live = nowMin >= 0 && nowMin < 1440;
     h += `<div class="strip" role="img" aria-label="${esc(sl.length ? 'Відключення: ' + sl.map(z => mm(z.start) + '–' + mm(z.end)).join(', ') : 'Відключень не заплановано')}">${bars}${ticks}${live ? `<i class="past" style="width:${pc(nowMin)}"></i><i class="nowl" style="left:${pc(nowMin)}"></i>` : ''}</div>
       <div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>`;
+    /* погодинна таблиця як у ДТЕК: дві колонки 00–12 і 12–24, половинки годин */
+    const cov = (a0, a1) => sl.some(z => z.start < a1 && z.end > a0);
+    const cell = hr => {
+      const f = cov(hr * 60, hr * 60 + 30), l = cov(hr * 60 + 30, hr * 60 + 60);
+      const stt = f && l ? 'full' : f ? 'first' : l ? 'second' : '';
+      const cu = nowMin >= hr * 60 && nowMin < hr * 60 + 60, lbl = `${pad(hr)}–${pad(hr + 1)}`;
+      return `<div class="hr${cu ? ' cur' : ''}" role="row" aria-label="${lbl}: ${stt === 'full' ? 'відключення' : stt === 'first' ? 'відключення першу половину години' : stt === 'second' ? 'відключення другу половину години' : 'світло є'}"><span class="ht">${lbl}</span><span class="hc ${stt}">${stt ? svg('<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/><path d="M3 3l18 18"/>') : ''}</span></div>`;
+    };
+    h += `<div class="hgrid" style="margin-top:14px"><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i)).join('')}</div><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i + 12)).join('')}</div></div>`;
     if (sl.length) {
       h += `<div class="slots">${sl.map(z => { const a1 = d0 + z.start * 60e3, b1 = d0 + z.end * 60e3; return `<span class="slot${b1 <= now ? ' past' : a1 <= now && now < b1 ? ' cur' : ''}">${mm(z.start)}–${mm(z.end)}</span>`; }).join('')}</div>`;
       h += `<div class="sub muted" style="font-size:13px;margin-top:10px">Без світла за графіком: ${hrs(sl.reduce((t, z) => t + z.end - z.start, 0) * 60e3)} год</div>`;
