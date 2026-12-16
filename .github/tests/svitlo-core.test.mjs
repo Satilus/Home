@@ -161,12 +161,13 @@ await (async () => {
   let r = await homeTick(env, T0, [apt(true), net(true), boil(0)]);
   assert.equal(r.src, 'grid'); assert.equal(r.msgs.length, 0, 'перший запуск — без пуша');
   r = await homeTick(env, T0 + 2 * M, [apt(true), net(false), boil(1900)]);
-  assert.equal(r.src, 'inv'); assert.deepEqual(r.msgs.map(x => x.tag), ['home-src', 'home-boil']);
+  assert.equal(r.src, 'inv'); assert.deepEqual(r.msgs.map(x => x.tag), ['home-src'], 'про бойлер — у тому ж пуші');
+  assert.equal(r.msgs[0].title, '🟡 Світла немає — працює інвертор'); assert.match(r.msgs[0].body, /♨️ Бойлер: гріє від інвертора, 1\.9 кВт/);
   r = await homeTick(env, T0 + 4 * M, [apt(true), net(false), boil(1900)]);
   assert.equal(r.msgs.length, 0, 'без змін — тиша, бойлер нагадує лише раз');
   const kvBefore = kv.home; await homeTick(env, T0 + 6 * M, [apt(true), net(false), boil(1900)]); assert.equal(kv.home, kvBefore, 'без змін — без запису в KV');
   r = await homeTick(env, T0 + 8 * M, [apt(true), net(true), boil(0)]);
-  assert.equal(r.msgs[0].title, '💡 Світло є — від мережі'); assert.match(r.msgs[0].body, /до цього 6 хв/);
+  assert.equal(r.msgs[0].title, '🟢 Світло є — від мережі'); assert.match(r.msgs[0].body, /^Мережі не було 6 хв\n♨️ Бойлер: увімкнений, вода вже нагріта$/);
   const offB = { ...boil(0), online: false };
   r = await homeTick(env, T0 + 10 * M, [apt(true), net(true), offB]); assert.equal(r.msgs.length, 0);
   r = await homeTick(env, T0 + 22 * M, [apt(true), net(true), offB]); assert.equal(r.msgs[0].tag.startsWith('home-off'), true, 'не на зв\'язку понад 10 хв');
@@ -188,6 +189,10 @@ await (async () => {
   calls.length = 0;
   await homeTick(env, T0 + 60 * M, devs(true), cmd);
   assert.deepEqual(calls, ['Бойлер:true', 'Підлога ванна:true'], 'вмикаємо назад лише те, що вимикали; «Підлога кухня» лишається вимкненою');
+  { const kv2 = { home: JSON.stringify({ eco: true, src: 'grid', srcAt: T0 }) }; const env2 = { SV: { get: async k => kv2[k] ? JSON.parse(kv2[k]) : null, put: async (k, v) => { kv2[k] = v; } } };
+    const r = await homeTick(env2, T0 + 5 * M, devs(false), async () => {});
+    assert.equal(r.msgs.length, 1, 'економ-режим — у тому ж пуші, без окремого');
+    assert.equal(r.msgs[0].body, 'Квартира бере 300 Вт\n♨️ Бойлер: вимкнено, щоб зберегти батарею\n🌿 Також вимкнено: Підлога ванна'); }
   n++; console.log('✓ Економ-режим: повертає лише те, що сам вимкнув');
 }
 
