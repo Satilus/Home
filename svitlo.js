@@ -159,8 +159,9 @@ function indicator(k, s) {
 const CH = { on: 'Світло з\'явилося', battery: 'Світло зникло', off: 'Живлення зникло', unk: 'Немає даних' };
 function dayLabel(t) { const ds = dayStart(Date.now()), d = dayStart(t); return d === ds ? 'Сьогодні' : d === ds - 864e5 ? 'Вчора' : DAYS[new Date(t).getDay()] + ', ' + new Date(t).getDate() + '.' + pad(new Date(t).getMonth() + 1); }
 /* «Останні зміни»: поточна доба відкрита, попередні дні згорнуті в <details id="tlvOld"> (стан розгортання зберігається між оновленнями) */
-let oldOpen = false;
-if (typeof document !== 'undefined') document.addEventListener('toggle', e => { if (e.target && e.target.id === 'tlvOld') oldOpen = e.target.open; }, true);
+let oldOpen = false, allOpen = false;
+if (typeof document !== 'undefined') document.addEventListener('toggle', e => { if (e.target && e.target.id === 'tlvOld') oldOpen = e.target.open; if (e.target && e.target.id === 'tlvAll') allOpen = e.target.open; }, true);
+const zm = n => plural(n, 'зміна', 'зміни', 'змін');
 function changesHtml(list, now) {
   const len = p => (p.e == null ? now : p.e) - p.s;
   const max = Math.max(36e5, ...list.map(len));
@@ -182,7 +183,7 @@ function changesHtml(list, now) {
     return h; };
   const cur = list.filter(isNow), old = list.filter(p => !isNow(p));
   let h = `<div class="tlv">${cur.length ? items(cur) : '<div class="muted" style="font-size:15px">Сьогодні змін не було</div>'}</div>`;
-  if (old.length) h += `<details class="tlv-old" id="tlvOld"${oldOpen ? ' open' : ''}><summary>Попередні дні <span>${old.length} ${old.length % 10 === 1 && old.length % 100 !== 11 ? 'зміна' : [2, 3, 4].includes(old.length % 10) && ![12, 13, 14].includes(old.length % 100) ? 'зміни' : 'змін'}</span></summary><div class="tlv">${items(old)}</div></details>`;
+  if (old.length) h += `<details class="tlv-old" id="tlvOld"${oldOpen ? ' open' : ''}><summary>Попередні дні <span>${old.length} ${zm(old.length)}</span></summary><div class="tlv">${items(old)}</div></details>`;
   return h;
 }
 
@@ -377,8 +378,9 @@ function render() {
 
     /* останні події */
     recent = SC.periods(ev, now).reverse().slice(0, 20);
-    if (recent.length) h += `<h2 class="sec">Останні зміни</h2><div class="box">${changesHtml(recent, now)}</div>
-      <p class="note" style="margin-top:-4px">Смужка — тривалість періоду. «≥» — точний початок невідомий (до початку записів або після перерви в даних).</p>`;
+    /* з v92 увесь блок згорнуто за замовчуванням (вибір користувача: «занадто масивний»); стан — allOpen */
+    if (recent.length) h += `<div class="box"><details class="tlv-old tlv-all" id="tlvAll"${allOpen ? ' open' : ''}><summary>Останні зміни <span>${recent.length} ${zm(recent.length)}</span></summary>${changesHtml(recent, now)}
+      <p class="note" style="margin:10px 0 0;padding:0">Смужка — тривалість періоду. «≥» — точний початок невідомий (до початку записів або після перерви в даних).</p></details></div>`;
 
     /* усі секції */
     const blds = [...new Set(secs.map(x => x.building))];
