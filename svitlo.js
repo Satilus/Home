@@ -367,8 +367,11 @@ function renderDtek() {
     if (!sl.length && x.day.status === 'WaitingForSchedule') { h += '<div class="dstat" style="margin:0">ДТЕК ще не опублікував графік на цей день. Зазвичай він з\'являється ввечері.</div></div>'; continue; }
     if (x.day.status && x.day.status !== 'ScheduleApplies') h += `<div class="dstat">${esc(DST[x.day.status] || x.day.status)}</div>`;
     const nowMin = x.k === 'today' && d0 != null ? (now - d0) / 60e3 : -1;
-    const cells = Array.from({ length: 48 }, (_, i) => { const a = i * 30, o = sl.some(z => z.start < a + 30 && z.end > a); return `<i class="${o ? 'o' : ''}${nowMin >= a + 30 ? ' past' : ''}"></i>`; }).join('');
-    h += `<div class="strip" role="img" aria-label="${esc(sl.length ? 'Відключення: ' + sl.map(z => mm(z.start) + '–' + mm(z.end)).join(', ') : 'Відключень не заплановано')}">${cells}${nowMin >= 0 && nowMin < 1440 ? `<span class="now" style="left:calc(${nowMin / 1440 * 100}% - 1px)"></span>` : ''}</div>
+    const pc = m => (Math.max(0, Math.min(1440, m)) / 1440 * 100).toFixed(3) + '%';
+    const bars = sl.map(z => `<i class="so" style="left:${pc(z.start)};width:calc(${pc(z.end)} - ${pc(z.start)})"></i>`).join('');
+    const ticks = [3, 6, 9, 12, 15, 18, 21].map(hh => `<i class="tk" style="left:${pc(hh * 60)}"></i>`).join('');
+    const live = nowMin >= 0 && nowMin < 1440;
+    h += `<div class="strip" role="img" aria-label="${esc(sl.length ? 'Відключення: ' + sl.map(z => mm(z.start) + '–' + mm(z.end)).join(', ') : 'Відключень не заплановано')}">${bars}${ticks}${live ? `<i class="past" style="width:${pc(nowMin)}"></i><i class="nowl" style="left:${pc(nowMin)}"></i>` : ''}</div>
       <div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>`;
     if (sl.length) {
       h += `<div class="slots">${sl.map(z => { const a1 = d0 + z.start * 60e3, b1 = d0 + z.end * 60e3; return `<span class="slot${b1 <= now ? ' past' : a1 <= now && now < b1 ? ' cur' : ''}">${mm(z.start)}–${mm(z.end)}</span>`; }).join('')}</div>`;
