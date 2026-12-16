@@ -230,7 +230,7 @@ function goTab(t, dir, fromPx) {
 (() => {
   let x0 = 0, y0 = 0, on = false, horiz = null, dx = 0, lastX = 0, lastT = 0, vel = 0, raf = 0;
   const app = () => $('#app');
-  const paint = () => { raf = 0; const i = ORDER.indexOf(tab), edge = (dx > 0 && i === 0) || (dx < 0 && i === ORDER.length - 1);
+  const paint = () => { raf = 0; if (!on) return; const i = ORDER.indexOf(tab), edge = (dx > 0 && i === 0) || (dx < 0 && i === ORDER.length - 1);
     const x = edge ? dx * 0.25 : dx; app().style.transform = `translate3d(${x}px,0,0)`; };
   addEventListener('touchstart', e => {
     const p = e.touches[0];
@@ -248,6 +248,7 @@ function goTab(t, dir, fromPx) {
   }, { passive: false });
   const end = () => {
     if (!on) return; on = false;
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }   // інакше відкладений кадр повертав зсув уже після відпускання
     if (!horiz) return;
     const a = app(), W = innerWidth, i = ORDER.indexOf(tab), dir = dx < 0 ? 1 : -1, j = i + dir;
     const go = j >= 0 && j < ORDER.length && (Math.abs(dx) > W * 0.28 || (Math.abs(vel) > 0.35 && Math.sign(vel) === -dir));
