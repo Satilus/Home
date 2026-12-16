@@ -444,6 +444,8 @@ async function tuyaControl(req, env, cors) {
     if (!dev || !CMD[k] || !CMD[k].includes(b.code)) return json({ success: false, error: 'цим не можна керувати' }, 400, cors);
     if (b.code === 'temp_set' ? !(Number(b.value) >= 5 && Number(b.value) <= 35) : typeof b.value !== 'boolean') return json({ success: false, error: 'неправильне значення' }, 400, cors);
     await tuyaCmd(env, dev, b.code, b.value);
+    /* перемкнув сам під час економ-режиму — пристрій більше не повертаємо автоматично */
+    if (b.code !== 'temp_set' && env.SV) { const Hs = (await env.SV.get('home', { type: 'json' })) || {}; if ((Hs.ecoOff || []).includes(dev.name)) { Hs.ecoOff = Hs.ecoOff.filter(x => x !== dev.name); await env.SV.put('home', JSON.stringify(Hs)).catch(() => {}); } }
     return json({ success: true }, 200, cors);
   } catch (e) { TUYA_TOKEN = null; return json({ success: false, error: String(e.message || e).slice(0, 200) }, 502, cors); }
 }
@@ -458,7 +460,7 @@ async function homeCfg(req, env, cors) {
 
 /* ---------- перевірка квартири (з Cron раз на 2 хв): пуші про світло в квартирі, економ-режим, стан пристроїв ---------- */
 const W = x => x == null ? '' : x >= 1000 ? (Math.round(x / 100) / 10) + ' кВт' : Math.round(x) + ' Вт';
-export async function homeTick(env, now = Date.now(), devsIn) {
+export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd) {
   if (!devsIn && (!env.TUYA_ID || !env.TUYA_SECRET)) return null;
   const devs = devsIn || (await getHome(env, true)).devs;
   const H = (await env.SV.get('home', { type: 'json' })) || {}, before = JSON.stringify(H), msgs = [];
@@ -476,14 +478,14 @@ export async function homeTick(env, now = Date.now(), devsIn) {
     if (H.eco && src === 'inv') {
       const offd = [];
       for (const d of devs) { const k = kindOf(d); if (!d.online) continue;
-        if ((k === 'boiler' && d.v.switch_1) || (k === 'floor' && d.v.switch)) { try { await tuyaCmd(env, d, k === 'boiler' ? 'switch_1' : 'switch', false); offd.push(d.name); } catch (e) {} } }
+        if ((k === 'boiler' && d.v.switch_1) || (k === 'floor' && d.v.switch)) { try { await cmd(env, d, k === 'boiler' ? 'switch_1' : 'switch', false); offd.push(d.name); } catch (e) {} } }
       H.ecoOff = offd;
       if (offd.length) msgs.push({ title: '🌿 Економ-режим', body: 'Вимкнено на час роботи від інвертора: ' + offd.join(', '), tag: 'home-eco' });
     }
     if (src === 'grid' && H.ecoOff.length) {
       const back = [];
       for (const n of H.ecoOff) { const d = devs.find(x => x.name === n); if (!d || !d.online) continue; const k = kindOf(d);
-        try { await tuyaCmd(env, d, k === 'boiler' ? 'switch_1' : 'switch', true); back.push(n); } catch (e) {} }
+        try { await cmd(env, d, k === 'boiler' ? 'switch_1' : 'switch', true); back.push(n); } catch (e) {} }
       H.ecoOff = [];
       if (back.length) msgs.push({ title: '🌿 Економ-режим', body: 'Мережа повернулась — увімкнено назад: ' + back.join(', '), tag: 'home-eco' });
     }

@@ -166,4 +166,22 @@ await (async () => {
   n++; console.log('✓ Квартира: пуші лише за реле, нагадування про бойлер, пристрій не на зв\'язку, KV лише при змінах');
 }
 
+// Економ-режим пам'ятає стан до переходу: вимкнена до відключення підлога з поверненням мережі лишається вимкненою
+{
+  const { homeTick } = await import('../../cloudflare/svitlo-worker.js');
+  const kv = { home: JSON.stringify({ eco: true }) }; const env = { SV: { get: async k => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
+  const calls = []; const cmd = async (e, d, code, value) => { calls.push(d.name + ':' + value); };
+  const dv = (name, cat, v) => ({ name, cat, online: true, v, u: { cur_voltage: 'V' } });
+  const devs = city => [dv('Квартира', 'cz', { switch_1: true, cur_voltage: 220, cur_power: 300 }), dv('Мережа', 'cz', { cur_voltage: city ? 220 : 0 }),
+    dv('Бойлер', 'cz', { switch_1: true, cur_power: 0 }), dv('Підлога ванна', 'wk', { switch: true }), dv('Підлога кухня', 'wk', { switch: false })];
+  const T0 = Date.parse('2026-12-16T10:00:00+02:00');
+  await homeTick(env, T0, devs(true), cmd);
+  await homeTick(env, T0 + 2 * M, devs(false), cmd);
+  assert.deepEqual(calls, ['Бойлер:false', 'Підлога ванна:false'], 'вимикаємо лише увімкнене');
+  calls.length = 0;
+  await homeTick(env, T0 + 60 * M, devs(true), cmd);
+  assert.deepEqual(calls, ['Бойлер:true', 'Підлога ванна:true'], 'вмикаємо назад лише те, що вимикали; «Підлога кухня» лишається вимкненою');
+  n++; console.log('✓ Економ-режим: повертає лише те, що сам вимкнув');
+}
+
 console.log(`\nУсі ${n} перевірок пройдено.`);
