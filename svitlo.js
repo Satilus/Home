@@ -438,8 +438,8 @@ function renderDtek() {
     ${big ? `<div class="hm-pow"><b id="dtv"${extra}>${big}</b><span>${cap}</span></div>` : cap ? `<div class="st">${cap}</div>` : ''}
   </div>`;
   let head;
-  if (iv.emergency) head = card('var(--off)', 'Екстрені відключення', '', '', 'Графік зараз не діє — світло можуть вимикати поза ним');
-  else if (cur) head = card('var(--off)', 'Світла немає', 'за графіком', clock(cur.e - now), `до увімкнення<br>${at(cur.e)}`, ' style="color:var(--on)"', cur.e);
+  if (iv.emergency) head = card('var(--dk)', 'Екстрені відключення', '', '', 'Графік зараз не діє — світло можуть вимикати поза ним');
+  else if (cur) head = card('var(--dk)', 'Світла немає', 'за графіком', clock(cur.e - now), `до увімкнення<br>${at(cur.e)}`, ' style="color:var(--on)"', cur.e);
   else if (next) head = card('var(--on)', 'Світло є', 'за графіком', clock(next.s - now), `до відключення<br>${at(next.s)} – ${hm(next.e)}`, next.s - now < 3600e3 ? ' style="color:var(--bat)"' : '', next.s);
   else {
     const hadToday = outs.some(o => dayStart(o.s) === dayStart(now));
