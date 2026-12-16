@@ -419,8 +419,8 @@ export function kindOf(d) {
   if (/мереж/.test(n) && !/квартир/.test(n)) return 'net';   // «Мережа», «Реле мережа», «Лічильник Мережа»…
   if (/квартир/.test(n) && (d.cat === 'cz' || d.cat === 'dlq' || 'cur_voltage' in (d.v || {}))) return 'apt';
   if (/^бойлер/.test(n)) return 'boiler';
-  if (/^підлог/.test(n)) return 'floor';
-  if (/^батаре|^радіатор|^термоголов/.test(n)) return 'trv';
+  if (/підлог/.test(n)) return 'floor';   // «Підлога ванна», «Тепла підлога у ванній»
+  if (/батаре|радіатор|термоголов/.test(n)) return 'trv';
   return 'other';
 }
 /* напруга: cur_voltage (реле, автомати) або raw phase_a лічильника (zndb: base64, байти 0–1 — напруга × 10) */

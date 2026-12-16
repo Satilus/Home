@@ -257,4 +257,12 @@ await (async () => {
   n++; console.log('✓ Безпека: квартира й підписки лише з ключем, ліміт спроб вгадування');
 }
 
+test('«Дім»: підлога й батарея однієї кімнати групуються попри відмінки й прийменники', () => {
+  globalThis.window = globalThis.window || {}; require('../../svitlo-home.js'); const P = n => window.SvitloHome.parse({ name: n, v: {}, cat: '' });
+  const ds = ['Підлога ванна', 'Батарея у ванній', 'Тепла підлога у ванній кімнаті', 'Радіатор на кухні', 'Підлога кухня'].map(P);
+  assert.deepEqual(ds.map(d => d.type), ['floor', 'trv', 'floor', 'trv', 'floor']);
+  assert.equal(new Set(ds.slice(0, 3).map(d => d.roomKey)).size, 1); assert.equal(ds[1].room, 'Ванна');
+  assert.equal(ds[3].roomKey, ds[4].roomKey); assert.notEqual(ds[0].roomKey, ds[3].roomKey);
+});
+
 console.log(`\nУсі ${n} перевірок пройдено.`);

@@ -115,21 +115,27 @@
   const watts = d => isNum(d.v.cur_power) ? d.v.cur_power : null;
   const W = x => x == null ? '—' : x >= 1000 ? nf(x / 1000, 2) + ' кВт' : Math.round(x) + ' Вт';
   const deg = x => x == null ? '—' : nf(x) + '°';
-  const ROOM = { 'спальні': 'спальня', 'ванній': 'ванна', 'кухні': 'кухня', 'кабінеті': 'кабінет', 'вітальні': 'вітальня', 'коридорі': 'коридор', 'дитячій': 'дитяча' };
+  /* кімната з назви пристрою: «Підлога ванна», «Батарея у ванній», «Тепла підлога у ванній кімнаті» → одна кімната «Ванна».
+     Ключ групи — основи слів (перші 4 літери), тож відмінки, прийменники й слово «кімната» не розділяють кімнату. */
+  const ROOM = { 'спальні': 'спальня', 'ванній': 'ванна', 'кухні': 'кухня', 'кабінеті': 'кабінет', 'вітальні': 'вітальня', 'коридорі': 'коридор', 'дитячій': 'дитяча', 'передпокої': 'передпокій', 'туалеті': 'туалет', 'балконі': 'балкон', 'гардеробній': 'гардеробна', 'санвузлі': 'санвузол' };
+  const TYPEW = /^(тепла|теплої|підлога|підлоги|батарея|батареї|радіатор|радіатора|термоголовка|термоголовки|датчик|датчика|температури|і|та|вологості|у|в|на|із|з|кімната|кімнаті|кімнати)$/;
+  const roomOf = n => {
+    const ws = n.toLowerCase().replace(/[^a-zа-щьюяїієґ'0-9\s]/gi, ' ').split(/\s+/).filter(w => w && !TYPEW.test(w));
+    return { key: ws.map(w => w.slice(0, 4)).join(' '), name: ws.map(w => ROOM[w] || w).join(' ') };
+  };
   function parse(dev) {
     const n = dev.name.trim(), low = n.toLowerCase();
     let type = 'other';
     if (/мереж/.test(low) && !/квартир/.test(low)) type = 'net';
     else if (/квартир/.test(low) && (dev.cat === 'cz' || dev.cat === 'dlq' || 'cur_voltage' in dev.v)) type = 'apt';
     else if (/^бойлер/.test(low)) type = 'boiler';
-    else if (/^підлог/.test(low)) type = 'floor';
-    else if (/^батаре|^радіатор|^термоголов/.test(low)) type = 'trv';
+    else if (/підлог/.test(low)) type = 'floor';
+    else if (/батаре|радіатор|термоголов/.test(low)) type = 'trv';
     else if (/^датчик/.test(low) || dev.cat === 'wsdcg') type = 'sensor';
     else if (dev.cat === 'wg2' || /^міст|^шлюз/.test(low)) type = 'hub';
-    let room = n.replace(/^(підлога|батарея|радіатор|термоголовка|датчик(\s+температури)?(\s+(і|та)\s+вологості)?)\s*/i, '').replace(/^(у|в)\s+/i, '').trim();
-    room = room.split(/\s+/).map(w => ROOM[w.toLowerCase()] || w).join(' ');
-    room = room ? room[0].toUpperCase() + room.slice(1) : '';
-    return { ...dev, type, room };
+    const r = roomOf(n);
+    const room = r.name ? r.name[0].toUpperCase() + r.name.slice(1) : '';
+    return { ...dev, type, room, roomKey: r.key };
   }
 
   const SPLIT = '<!--split-->';
@@ -168,7 +174,8 @@
     }
     /* кімнати */
     const rooms = new Map();
-    for (const d of D) if (['floor', 'trv', 'sensor'].includes(d.type)) { const k = d.room || 'Інше'; if (!rooms.has(k)) rooms.set(k, []); rooms.get(k).push(d); }
+    const rname = new Map();   // ключ кімнати → назва (перша зустрінута)
+    for (const d of D) if (['floor', 'trv', 'sensor'].includes(d.type)) { const k = d.roomKey || ''; if (!rname.has(k)) rname.set(k, d.room || 'Інше'); const nm = rname.get(k); if (!rooms.has(nm)) rooms.set(nm, []); rooms.get(nm).push(d); }
     if (rooms.size) {
       const rows = [...rooms].map(([room, ds]) => {
         const sen = ds.find(d => d.type === 'sensor'), trv = ds.find(d => d.type === 'trv'), fl = ds.find(d => d.type === 'floor');
@@ -245,5 +252,5 @@
     ` + bottom;
   }
 
-  window.SvitloHome = { html, demo, parse, realHtml, ind };
+  window.SvitloHome = { html, demo, parse, realHtml, ind, roomOf };
 })();
