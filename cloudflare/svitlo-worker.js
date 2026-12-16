@@ -55,7 +55,7 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(tick(env));
-    if (Math.floor(Date.now() / 6e4) % 2 === 0) ctx.waitUntil(homeTick(env).catch(() => {}));   // квартира (Tuya): пуші, економ-режим
+    ctx.waitUntil(homeTick(env).catch(() => {}));   // квартира (Tuya) щохвилини: пуші, економ-режим (KV — лише при зміні)
     if (Math.floor(Date.now() / 6e4) % 30 === 0) ctx.waitUntil(recordDtek(env).catch(() => {}));   // графік ДТЕК для «Графік проти факту»
   }
 };
@@ -458,7 +458,7 @@ async function homeCfg(req, env, cors) {
   return json({ success: true, eco: !!H.eco }, 200, cors);
 }
 
-/* ---------- перевірка квартири (з Cron раз на 2 хв): пуші про світло в квартирі, економ-режим, стан пристроїв ---------- */
+/* ---------- перевірка квартири (з Cron щохвилини; запис у KV лише при зміні стану): пуші про світло в квартирі, економ-режим, стан пристроїв ---------- */
 const W = x => x == null ? '' : x >= 1000 ? (Math.round(x / 100) / 10) + ' кВт' : Math.round(x) + ' Вт';
 export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd) {
   if (!devsIn && (!env.TUYA_ID || !env.TUYA_SECRET)) return null;
