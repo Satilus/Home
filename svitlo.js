@@ -205,6 +205,44 @@ function fitTitle() {
 }
 addEventListener('resize', () => fitTitle());
 
+/* ---------- перемикання вкладок: натискання на панелі або свайп пальцем уліво/вправо ---------- */
+const ORDER = ['home', 'now', 'dtek'];
+function goTab(t, dir) {
+  if (!ORDER.includes(t) || t === tab) return;
+  if (dir == null) dir = ORDER.indexOf(t) > ORDER.indexOf(tab) ? 1 : -1;
+  tab = t; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {}
+  window.TyuSound && TyuSound.play('tick'); clearInterval(tick);
+  render(); scrollTo({ top: 0 });
+  const app = $('#app'); app.classList.remove('sw-l', 'sw-r'); void app.offsetWidth; app.classList.add(dir > 0 ? 'sw-l' : 'sw-r');
+  if (tab === 'dtek') loadDtek(); if (tab === 'now') loadDhist(); if (tab === 'home') loadTuya();
+}
+(() => {
+  let x0 = 0, y0 = 0, t0 = 0, on = false, horiz = null;
+  const app = () => $('#app');
+  addEventListener('touchstart', e => {
+    const p = e.touches[0];
+    on = e.touches.length === 1 && tab !== 'settings' && p.clientX > 24 && p.clientX < innerWidth - 24 && !e.target.closest('#tabs, .seg, input, select, textarea, .sheet, .syncov');
+    x0 = p.clientX; y0 = p.clientY; t0 = Date.now(); horiz = null;
+  }, { passive: true });
+  addEventListener('touchmove', e => {
+    if (!on) return;
+    const p = e.touches[0], dx = p.clientX - x0, dy = p.clientY - y0;
+    if (horiz == null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) horiz = Math.abs(dx) > Math.abs(dy) * 1.4;
+    if (!horiz) return;
+    const i = ORDER.indexOf(tab), edge = (dx > 0 && i === 0) || (dx < 0 && i === ORDER.length - 1);
+    app().style.transform = `translateX(${dx * (edge ? 0.15 : 0.35)}px)`; app().style.transition = 'none';
+  }, { passive: true });
+  addEventListener('touchend', e => {
+    if (!on) return; on = false;
+    const a = app(); a.style.transition = 'transform .25s cubic-bezier(.32,.72,0,1)'; a.style.transform = '';
+    if (!horiz) return;
+    const p = e.changedTouches[0], dx = p.clientX - x0, fast = Date.now() - t0 < 500;
+    if (Math.abs(dx) < (fast ? 50 : 110)) return;
+    const i = ORDER.indexOf(tab), j = i + (dx < 0 ? 1 : -1);
+    if (j >= 0 && j < ORDER.length) { a.style.transition = ''; goTab(ORDER[j], dx < 0 ? 1 : -1); }
+  }, { passive: true });
+})();
+
 function render() {
   const inSet = tab === 'settings';
   $('#tabs').hidden = inSet; $('#settingsBtn').hidden = inSet; $('#backBtn').hidden = !inSet; $('#place').hidden = inSet;
@@ -240,8 +278,9 @@ function render() {
   if (tab === 'now') h = `<div class="mon">
     <div class="box now stc" data-g="${s.group}" style="--c:${g.c}">
       <div class="st-top"><i></i>Секція</div>
-      <h2>${g.t}</h2>
-      <div class="st">${run ? `<b id="dur">${(run.exact ? '' : 'понад ') + dur(Date.now() - run.t)}</b> · ${run.exact ? 'з' : 'щонайменше з'} ${when(run.t)}` : ''}${k === 'battery' ? ' · працює від батарей' : ''}</div>
+      <h2>${g.t}${k === 'on' ? ' <em>від мережі</em>' : ''}</h2>
+      ${run ? `<div class="hm-pow"><b id="dur">${(run.exact ? '' : 'понад ') + dur(Date.now() - run.t)}</b><span>${k === 'on' ? 'зі світлом' : k === 'unk' ? 'без даних' : 'без світла'}<br>${run.exact ? 'з' : 'щонайменше з'} ${when(run.t)}</span></div>` : ''}
+      ${k === 'battery' ? '<div class="st">Секція працює від батарей</div>' : ''}
       ${indicator(k, s)}
     </div>
     ${bars ? `<div class="ilist">${bars}</div>` : ''}
@@ -350,13 +389,19 @@ function renderDtek() {
   outs.sort((a, b) => a.s - b.s);
   const td = sc.today, iv = dtekIntervals(), cur = iv.outs.find(o => o.s <= now && now < o.e), next = iv.outs.find(o => o.s > now);
   const at = t => (dayStart(t) !== dayStart(now) ? 'завтра о ' : 'о ') + hm(t);
+  /* верхня картка — та сама анатомія, що й на «Домі» та «Моніторингу»: крапка з підписом, заголовок з уточненням, велике число */
+  const card = (c, title, em, big, cap, extra = '', to = '') => `<div class="box stc dtimer" style="--c:${c}"${to ? ` data-to="${to}"` : ''}>
+    <div class="st-top"><i></i>Черга ${esc(d.group || '—')}</div>
+    <h2>${title}${em ? ` <em>${em}</em>` : ''}</h2>
+    ${big ? `<div class="hm-pow"><b id="dtv"${extra}>${big}</b><span>${cap}</span></div>` : cap ? `<div class="st">${cap}</div>` : ''}
+  </div>`;
   let head;
-  if (iv.emergency) head = `<div class="box dtimer warn"><div class="dt-l">Екстрені відключення</div><div class="dt-s">Графік зараз не діє — світло можуть вимикати поза ним</div></div>`;
-  else if (cur) head = `<div class="box dtimer on" data-to="${cur.e}"><div class="dt-l">До увімкнення за графіком</div><div class="dt-v" id="dtv">${clock(cur.e - now)}</div><div class="dt-s">${at(cur.e)}</div></div>`;
-  else if (next) head = `<div class="box dtimer${next.s - now < 3600e3 ? ' soon' : ''}" data-to="${next.s}"><div class="dt-l">До відключення за графіком</div><div class="dt-v" id="dtv">${clock(next.s - now)}</div><div class="dt-s">${at(next.s)} – ${hm(next.e)}</div></div>`;
+  if (iv.emergency) head = card('var(--off)', 'Екстрені відключення', '', '', 'Графік зараз не діє — світло можуть вимикати поза ним');
+  else if (cur) head = card('var(--off)', 'Світла немає', 'за графіком', clock(cur.e - now), `до увімкнення<br>${at(cur.e)}`, ' style="color:var(--on)"', cur.e);
+  else if (next) head = card('var(--on)', 'Світло є', 'за графіком', clock(next.s - now), `до відключення<br>${at(next.s)} – ${hm(next.e)}`, next.s - now < 3600e3 ? ' style="color:var(--bat)"' : '', next.s);
   else {
     const hadToday = outs.some(o => dayStart(o.s) === dayStart(now));
-    head = `<div class="box dtimer ok"><div class="dt-l">${hadToday ? 'До кінця дня відключень за графіком немає' : 'Відключень за графіком не заплановано'}</div><div class="dt-s">${sc.tomorrow && sc.tomorrow.status === 'WaitingForSchedule' ? 'Графік на завтра ще не опубліковано' : td ? esc(DST[td.status] || '') : ''}</div></div>`;
+    head = card('var(--on)', hadToday ? 'До кінця дня відключень немає' : 'Відключень не заплановано', '', '', sc.tomorrow && sc.tomorrow.status === 'WaitingForSchedule' ? 'Графік на завтра ще не опубліковано' : td ? esc(DST[td.status] || '') : '');
   }
   $('#place').textContent = `Черга ${d.group || '—'}${d.address ? ' · ' + d.address.replace(/^просп\.\s*/i, '') : ''}`;
   let h = head;
@@ -395,7 +440,7 @@ function renderDtek() {
   let n = 0;
   tick = setInterval(() => {
     if (tab !== 'dtek') return;
-    const box = document.querySelector('.dtimer[data-to]'), v = $('#dtv');
+    const box = document.querySelector('[data-to]'), v = $('#dtv');
     const left = box ? Number(box.dataset.to) - Date.now() : 0;
     if (++n >= 60 || (box && left <= 0)) { renderDtek(); return; }
     if (v) v.textContent = clock(left);
@@ -461,7 +506,7 @@ document.addEventListener('click', async e => {
   if (e.target.closest('#settingsBtn')) { prevTab = tab; tab = 'settings'; window.TyuSound && TyuSound.play('tick'); render(); scrollTo({ top: 0 }); return; }
   if (e.target.closest('#backBtn')) { tab = prevTab || 'home'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
   const dd = e.target.closest('[data-dday]'); if (dd) { dday = dd.dataset.dday; window.TyuSound && TyuSound.play('tick'); renderDtek(); return; }
-  const tb = e.target.closest('#tabs [data-tab]'); if (tb) { tab = tb.dataset.tab; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); clearInterval(tick); render(); if (tab === 'dtek') loadDtek(); if (tab === 'now') loadDhist(); if (tab === 'home') loadTuya(); return; }
+  const tb = e.target.closest('#tabs [data-tab]'); if (tb) { goTab(tb.dataset.tab); return; }
   const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
   const rb = e.target.closest('#refreshBig'); if (rb) {
     if (rb.classList.contains('spin')) return;
