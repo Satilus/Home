@@ -139,4 +139,31 @@ await (async () => {
   n++; console.log('✓ Tuya: множники з опису пристрою, без id/ключів у відповіді');
 }
 
+// Квартира (Tuya): джерело живлення лише за реле, пуші при зміні, нагадування про бойлер, пристрої не на зв'язку
+{
+  const { homeTick, homeSrc } = await import('../../cloudflare/svitlo-worker.js');
+  const kv = {}; const env = { SV: { get: async (k) => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
+  const dev = (name, v, extra = {}) => ({ name, cat: 'cz', online: true, v, u: { cur_voltage: 'V', cur_power: 'W' }, ...extra });
+  const apt = (on, p = 200) => dev('Квартира', { switch_1: true, cur_voltage: on ? 220 : 0, cur_power: p });
+  const net = on => dev('Мережа', { switch_1: true, cur_voltage: on ? 221 : 0 });
+  const boil = p => dev('Бойлер', { switch_1: true, cur_power: p });
+  assert.equal(homeSrc([apt(true)]), 'on', 'без реле «Мережа» — просто «світло є»');
+  assert.equal(homeSrc([apt(true), net(false)]), 'inv');
+  assert.equal(homeSrc([apt(false), net(false)]), 'none');
+  const T0 = Date.parse('2026-12-16T10:00:00+02:00');
+  let r = await homeTick(env, T0, [apt(true), net(true), boil(0)]);
+  assert.equal(r.src, 'grid'); assert.equal(r.msgs.length, 0, 'перший запуск — без пуша');
+  r = await homeTick(env, T0 + 2 * M, [apt(true), net(false), boil(1900)]);
+  assert.equal(r.src, 'inv'); assert.deepEqual(r.msgs.map(x => x.tag), ['home-src', 'home-boil']);
+  r = await homeTick(env, T0 + 4 * M, [apt(true), net(false), boil(1900)]);
+  assert.equal(r.msgs.length, 0, 'без змін — тиша, бойлер нагадує лише раз');
+  const kvBefore = kv.home; await homeTick(env, T0 + 6 * M, [apt(true), net(false), boil(1900)]); assert.equal(kv.home, kvBefore, 'без змін — без запису в KV');
+  r = await homeTick(env, T0 + 8 * M, [apt(true), net(true), boil(0)]);
+  assert.equal(r.msgs[0].title, '💡 Світло є — від мережі'); assert.match(r.msgs[0].body, /до цього 6 хв/);
+  const offB = { ...boil(0), online: false };
+  r = await homeTick(env, T0 + 10 * M, [apt(true), net(true), offB]); assert.equal(r.msgs.length, 0);
+  r = await homeTick(env, T0 + 22 * M, [apt(true), net(true), offB]); assert.equal(r.msgs[0].tag.startsWith('home-off'), true, 'не на зв\'язку понад 10 хв');
+  n++; console.log('✓ Квартира: пуші лише за реле, нагадування про бойлер, пристрій не на зв\'язку, KV лише при змінах');
+}
+
 console.log(`\nУсі ${n} перевірок пройдено.`);

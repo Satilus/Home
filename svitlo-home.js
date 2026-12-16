@@ -131,12 +131,12 @@
   }
 
   const SPLIT = '<!--split-->';
-  let detOpen = false;   // «Докладніше про батарею» лишається відкритим між щохвилинними оновленнями
-  if (typeof document !== 'undefined') document.addEventListener('toggle', e => { if (e.target && e.target.id === 'batDet') detOpen = e.target.open; }, true);
+  let detOpen = false; const openRooms = new Set();   // розгорнуті кімнати лишаються розгорнутими між оновленнями   // «Докладніше про батарею» лишається відкритим між щохвилинними оновленнями
+  if (typeof document !== 'undefined') document.addEventListener('toggle', e => { const t = e.target; if (!t) return; if (t.id === 'batDet') detOpen = t.open; else if (t.classList && t.classList.contains('room')) { if (t.open) openRooms.add(t.dataset.room); else openRooms.delete(t.dataset.room); } }, true);
   function realHtml(T, kind) {
     if (!T) return '<div class="box muted">Завантаження даних квартири…</div>';
     if (!T.success) return T.configured === false ? '' : `<div class="box muted">Не вдалося отримати дані Smart Life${T.error ? ': ' + esc(T.error) : ''}.</div>`;
-    const D = (T.devices || []).map(parse);
+    const D = (T.devices || []).map(parse), ctrl = !!(T.ctrl && window.SvitloCtrl && window.SvitloCtrl());
     const apt = D.find(d => d.type === 'apt'), net = D.find(d => d.type === 'net'), boil = D.find(d => d.type === 'boiler');
     let out = '';
     /* квартира: живлення й споживання */
@@ -159,7 +159,7 @@
     if (boil) {
       const p = watts(boil), onb = boil.v.switch_1 === true || boil.v.switch === true;
       const st = !boil.online ? 'немає зв\'язку' : !onb ? 'вимкнено' : p != null && p > 5 ? 'гріє · ' + W(p) : 'увімкнено · не гріє';
-      out += `<h2 class="sec">Бойлер</h2><div class="ilist"><div class="irow" style="--bc:${!boil.online ? 'var(--unk)' : onb && p > 5 ? 'var(--bat)' : onb ? 'var(--on)' : 'var(--unk)'}"><span class="ic">${ICON.boiler}</span><div class="bd"><b>${esc(boil.name)}</b><small>${esc(st)}</small></div><div class="hv">${onb && boil.online ? 'Увімк.' : 'Вимк.'}</div></div></div>`;
+      out += `<h2 class="sec">Бойлер</h2><div class="ilist"><div class="irow" style="--bc:${!boil.online ? 'var(--unk)' : onb && p > 5 ? 'var(--bat)' : onb ? 'var(--on)' : 'var(--unk)'}"><span class="ic">${ICON.boiler}</span><div class="bd"><b>${esc(boil.name)}</b><small>${esc(st)}</small></div>${ctrl && boil.online ? `<button class="sw" role="switch" aria-checked="${onb}" aria-label="Бойлер" data-cmd="switch_1" data-name="${esc(boil.name)}"></button>` : `<div class="hv">${onb && boil.online ? 'Увімк.' : 'Вимк.'}</div>`}</div></div>`;
     }
     /* кімнати */
     const rooms = new Map();
@@ -174,7 +174,16 @@
         if (trv) parts.push('батарея ' + (trv.v.switch === false ? 'вимк.' : '→ ' + deg(tC(trv.v.temp_set))));
         if (sen && isNum(sen.v.va_humidity)) parts.push('вологість ' + sen.v.va_humidity + '%');
         const heat = (fl && fl.v.switch) || (trv && trv.v.switch !== false);
-        return `<div class="irow" style="--bc:${heat ? 'var(--bat)' : 'var(--tint)'}"><span class="ic">${trv ? ICON.radiator : fl ? ICON.floor : ICON.sensor}</span><div class="bd"><b>${esc(room)}</b><small>${esc(parts.join(' · '))}</small></div><div class="hv hm-t">${deg(main)}</div></div>`;
+        const row = `<div class="irow" style="--bc:${heat ? 'var(--bat)' : 'var(--tint)'}"><span class="ic">${trv ? ICON.radiator : fl ? ICON.floor : ICON.sensor}</span><div class="bd"><b>${esc(room)}</b><small>${esc(parts.join(' · '))}</small></div><div class="hv hm-t">${deg(main)}</div></div>`;
+        const cdev = [fl, trv].filter(d => d && d.online);
+        if (!ctrl || !cdev.length) return row;
+        /* керування кімнатою: розгортається натисканням; температура кроком 1° (підлога) / 0,5° (батарея) */
+        const line = d => { const t = tC(d.v.temp_set), st = d.type === 'floor' ? 1 : 0.5, on = d.v.switch !== false;
+          const val = x => Math.round(Math.max(5, Math.min(35, x)) * 10) / 10;
+          return `<div class="rc"><span class="rc-n">${d.type === 'floor' ? 'Підлога' : 'Батарея'}</span>
+            <span class="step"><button data-cmd="temp_set" data-name="${esc(d.name)}" data-val="${val(t - st)}" aria-label="Холодніше"${t == null ? ' disabled' : ''}>−</button><b>${deg(t)}</b><button data-cmd="temp_set" data-name="${esc(d.name)}" data-val="${val(t + st)}" aria-label="Тепліше"${t == null ? ' disabled' : ''}>+</button></span>
+            <button class="sw" role="switch" aria-checked="${on}" aria-label="${d.type === 'floor' ? 'Підлога' : 'Батарея'} — ${esc(room)}" data-cmd="switch" data-name="${esc(d.name)}"></button></div>`; };
+        return `<details class="room"${openRooms.has(room) ? ' open' : ''} data-room="${esc(room)}"><summary>${row}</summary><div class="rctl">${cdev.map(line).join('')}</div></details>`;
       }).join('');
       out += `<h2 class="sec">Кімнати</h2><div class="ilist hm-list">${rows}</div>`;
     }

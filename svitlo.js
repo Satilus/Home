@@ -180,20 +180,40 @@ const syncOn = () => { try { return !!(JSON.parse(localStorage.getItem('sync.cfg
 function renderSettings() {
   const c = cfg(), secs = (status && status.sections) || [], s = secs.find(x => x.id === Number(c.sec));
   let h = `<h2 class="sec" style="margin-top:8px">Сповіщення</h2><div class="box" id="pushBox">
-    <div class="opt"><div><b>Пуш, коли світло зникає чи з'являється</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
-    <div class="opt"><div><b>Попередити про розряд батарей</b><small>Коли заряд опуститься до цього рівня</small></div><select id="lowSel" aria-label="Поріг заряду">${[0, 10, 20, 30, 50].map(v => `<option value="${v}"${Number(c.low) === v ? ' selected' : ''}>${v ? v + '%' : 'ніколи'}</option>`).join('')}</select></div>
+    <div class="opt"><div><b>Пуш про світло в квартирі</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
     <div class="opt" id="testRow" hidden><div><b>Перевірити сповіщення</b><small>Надішле тестовий пуш на цей пристрій</small></div><button class="testbtn" id="testPush">Надіслати</button></div>
   </div>
-  <h2 class="sec">Секція</h2><div class="box">
-    <div class="opt"><div><b>${s ? esc(s.building + ' · ' + s.name) : '—'}</b><small>Головний екран і пуші — для цієї секції.</small></div></div>
+  <p class="note">Пуші — лише за реле в квартирі: мережа ↔ інвертор, світла немає, бойлер гріє від інвертора, пристрій не на зв'язку, сідають батарейки. Стан секції в OkLand — довідка, без пушів.</p>
+  <h2 class="sec">Керування квартирою</h2><div class="box">
+    <div class="opt"><div><b>Ключ керування</b><small>${ctrlKey() ? 'Збережено на цьому пристрої' : 'Той самий, що в секреті CTRL_KEY у Cloudflare. Без нього — лише перегляд'}</small></div>${ctrlKey() ? '<button class="testbtn" id="ctrlForget">Забути</button>' : ''}</div>
+    ${ctrlKey() ? '' : '<div class="opt"><input id="ctrlInp" type="password" autocomplete="off" placeholder="Ключ" aria-label="Ключ керування" style="flex:1;font:inherit;font-size:17px;border:0;border-radius:10px;background:var(--fill);color:var(--ink);padding:8px 12px;min-width:0"><button class="testbtn" id="ctrlSave">Зберегти</button></div>'}
+    <div class="opt"><div><b>Економ-режим</b><small>Коли квартира переходить на інвертор — вимкнути бойлер і теплу підлогу, а з поверненням мережі — увімкнути назад</small></div><button class="sw" id="ecoSw" role="switch" aria-checked="false" aria-label="Економ-режим" disabled></button></div>
+  </div>
+`;
+  h += `  <h2 class="sec">Секція</h2><div class="box">
+    <div class="opt"><div><b>${s ? esc(s.building + ' · ' + s.name) : '—'}</b><small>Стан секції з OkLand — довідка на вкладці «Моніторинг», без пушів.</small></div></div>
   </div>
   <h2 class="sec">Синхронізація</h2><div class="box">
     <div class="opt"><div><b>Ключ синхронізації</b><small id="syncHint">${syncOn() ? 'Підключено — налаштування зберігаються в приватному GitHub Gist' : 'Не підключено. Токен GitHub (лише право gist) — той самий, що в «Тю і Шо глянемо»'}</small></div><button class="testbtn" id="syncOpen">${syncOn() ? 'Керувати' : 'Додати'}</button></div>
   </div>
   <p class="note">Сервер перевіряє світло щохвилини й одразу надсилає пуш.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
   $('#app').innerHTML = h;
-  paintPush();
+  paintPush(); paintEco();
   clearInterval(tick);
+}
+/* ---------- керування квартирою: ключ зберігається лише на цьому пристрої (svitlo.ctrl, без синхронізації) ---------- */
+const ctrlKey = () => { try { return localStorage.getItem('svitlo.ctrl') || ''; } catch (_) { return ''; } };
+window.SvitloCtrl = ctrlKey;
+async function ctrlPost(path, body) {
+  const r = await fetch(LIVE + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Key': ctrlKey() }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.success) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+async function paintEco() {
+  const b = $('#ecoSw'); if (!b) return;
+  try { const j = await (await fetch(LIVE + '/home/cfg', { cache: 'no-store' })).json(); b.setAttribute('aria-checked', String(!!j.eco)); } catch (_) {}
+  b.disabled = !ctrlKey();
 }
 
 const TTL = { home: 'Дім', now: 'Моніторинг 3 секції', dtek: 'Графік ДТЕК', settings: 'Налаштування' };
@@ -520,6 +540,27 @@ document.addEventListener('click', async e => {
     b.click();
     if (ov) { const mo = new MutationObserver(() => { if (ov.hidden) { mo.disconnect(); if (tab === 'settings') renderSettings(); } }); mo.observe(ov, { attributes: true, attributeFilter: ['hidden'] }); }
     return;
+  }
+  if (e.target.closest('#ctrlSave')) {
+    const k = ($('#ctrlInp').value || '').trim(); if (!k) return;
+    try { localStorage.setItem('svitlo.ctrl', k); await ctrlPost('/tuya/cmd', { check: true }); toast('Ключ підійшов — керування ввімкнено'); }
+    catch (err) { try { localStorage.removeItem('svitlo.ctrl'); } catch (_) {} toast(err.message || 'Не вдалося'); }
+    renderSettings(); return;
+  }
+  if (e.target.closest('#ctrlForget')) { try { localStorage.removeItem('svitlo.ctrl'); } catch (_) {} toast('Ключ забуто'); renderSettings(); return; }
+  const eco = e.target.closest('#ecoSw'); if (eco && !eco.disabled) {
+    const want = eco.getAttribute('aria-checked') !== 'true'; eco.disabled = true;
+    try { await ctrlPost('/home/cfg', { eco: want }); eco.setAttribute('aria-checked', String(want)); toast(want ? 'Економ-режим увімкнено 🌿' : 'Економ-режим вимкнено'); } catch (err) { toast(err.message || 'Не вдалося'); }
+    eco.disabled = false; return;
+  }
+  const cmd = e.target.closest('[data-cmd]'); if (cmd && !cmd.disabled) {
+    e.preventDefault();
+    const [name, code] = [cmd.dataset.name, cmd.dataset.cmd];
+    const value = code === 'temp_set' ? Number(cmd.dataset.val) : cmd.getAttribute('aria-checked') !== 'true';
+    cmd.disabled = true; if (code !== 'temp_set') cmd.setAttribute('aria-checked', String(value));
+    try { await ctrlPost('/tuya/cmd', { name, code, value }); window.TyuSound && TyuSound.play('click'); toast(code === 'temp_set' ? `${name}: ${String(value).replace('.', ',')}°` : `${name}: ${value ? 'увімкнено' : 'вимкнено'}`); }
+    catch (err) { if (code !== 'temp_set') cmd.setAttribute('aria-checked', String(!value)); toast(err.message || 'Не вдалося'); }
+    cmd.disabled = false; setTimeout(loadTuya, 1500); return;
   }
   if (e.target.closest('#settingsBtn')) { prevTab = tab; tab = 'settings'; window.TyuSound && TyuSound.play('tick'); render(); scrollTo({ top: 0 }); return; }
   if (e.target.closest('#backBtn')) { tab = prevTab || 'home'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
