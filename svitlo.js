@@ -88,9 +88,12 @@ function fromLive(j) {
 let tuya = cache.get('tuya');
 async function loadTuya() {
   try {
-    const r = await fetch(LIVE + '/tuya?t=' + Math.floor(Date.now() / 30e3), { cache: 'no-store' });
-    const j = r.ok ? await r.json() : null;
-    if (j && (j.success || !tuya || !tuya.success)) { tuya = j; if (j.success) cache.set('tuya', j); }
+    /* дані квартири — лише з ключем керування (Worker без ключа відповідає locked) */
+    if (!ctrlKey()) { tuya = { success: false, configured: true, locked: true }; cache.set('tuya', null); if (tab === 'home') render(); return; }
+    const r = await fetch(LIVE + '/tuya?t=' + Math.floor(Date.now() / 30e3), { cache: 'no-store', headers: keyHdr() });
+    const j = await r.json().catch(() => null);
+    if (j && j.locked) { tuya = j; cache.set('tuya', null); }
+    else if (j && (j.success || !tuya || !tuya.success)) { tuya = j; if (j.success) cache.set('tuya', j); }
   } catch (e) {}
   if (tab === 'home') render();
 }
@@ -185,7 +188,7 @@ function renderSettings() {
   </div>
   <p class="note">Пуші — лише за реле в квартирі: мережа ↔ інвертор, світла немає, бойлер гріє від інвертора, пристрій не на зв'язку, сідають батарейки. Стан секції в OkLand — довідка, без пушів.</p>
   <h2 class="sec">Керування квартирою</h2><div class="box">
-    <div class="opt"><div><b>Ключ керування</b><small>${ctrlKey() ? 'Збережено на цьому пристрої' : 'Той самий, що в секреті CTRL_KEY у Cloudflare. Без нього — лише перегляд'}</small></div>${ctrlKey() ? '<button class="testbtn" id="ctrlForget">Забути</button>' : ''}</div>
+    <div class="opt"><div><b>Ключ керування</b><small>${ctrlKey() ? 'Збережено на цьому пристрої' : 'Той самий, що в секреті CTRL_KEY у Cloudflare. Без нього дані квартири й сповіщення недоступні'}</small></div>${ctrlKey() ? '<button class="testbtn" id="ctrlForget">Забути</button>' : ''}</div>
     ${ctrlKey() ? '' : '<div class="opt"><input id="ctrlInp" type="password" autocomplete="off" placeholder="Ключ" aria-label="Ключ керування" style="flex:1;font:inherit;font-size:17px;border:0;border-radius:10px;background:var(--fill);color:var(--ink);padding:8px 12px;min-width:0"><button class="testbtn" id="ctrlSave">Зберегти</button></div>'}
     <div class="opt"><div><b>Економ-режим</b><small>Коли квартира переходить на інвертор — вимкнути бойлер і теплу підлогу, а з поверненням мережі — увімкнути назад</small></div><button class="sw" id="ecoSw" role="switch" aria-checked="false" aria-label="Економ-режим" disabled></button></div>
   </div>
@@ -203,6 +206,7 @@ function renderSettings() {
 }
 /* ---------- керування квартирою: ключ зберігається лише на цьому пристрої (svitlo.ctrl, без синхронізації) ---------- */
 const ctrlKey = () => { try { return localStorage.getItem('svitlo.ctrl') || ''; } catch (_) { return ''; } };
+const keyHdr = () => ctrlKey() ? { 'X-Key': ctrlKey() } : {};
 window.SvitloCtrl = ctrlKey;
 async function ctrlPost(path, body) {
   const r = await fetch(LIVE + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Key': ctrlKey() }, body: JSON.stringify(body) });
@@ -212,7 +216,7 @@ async function ctrlPost(path, body) {
 }
 async function paintEco() {
   const b = $('#ecoSw'); if (!b) return;
-  try { const j = await (await fetch(LIVE + '/home/cfg', { cache: 'no-store' })).json(); b.setAttribute('aria-checked', String(!!j.eco)); } catch (_) {}
+  if (ctrlKey()) try { const j = await (await fetch(LIVE + '/home/cfg', { cache: 'no-store', headers: keyHdr() })).json(); b.setAttribute('aria-checked', String(!!j.eco)); } catch (_) {}
   b.disabled = !ctrlKey();
 }
 
@@ -499,8 +503,9 @@ async function pushState() {
 }
 async function registerSub(sub) {
   const c = cfg();
-  const r = await fetch(LIVE + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sub: sub.toJSON(), sec: Number(c.sec), low: Number(c.low) || 0 }) });
-  if (!r.ok) throw new Error('Посередник не прийняв підписку — спробуй ще раз');
+  if (!ctrlKey()) throw new Error('Сповіщення про квартиру — лише з ключем керування: введи його нижче');
+  const r = await fetch(LIVE + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', ...keyHdr() }, body: JSON.stringify({ sub: sub.toJSON(), sec: Number(c.sec), low: Number(c.low) || 0 }) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.locked ? 'Посередник не прийняв підписку: ' + (j.error || 'потрібен ключ') : 'Посередник не прийняв підписку — спробуй ще раз'); }
   cache.set('sub', sub.endpoint); cache.set('reg', Date.now());
 }
 async function pushOn() {
@@ -543,11 +548,11 @@ document.addEventListener('click', async e => {
   }
   if (e.target.closest('#ctrlSave')) {
     const k = ($('#ctrlInp').value || '').trim(); if (!k) return;
-    try { localStorage.setItem('svitlo.ctrl', k); await ctrlPost('/tuya/cmd', { check: true }); toast('Ключ підійшов — керування ввімкнено'); }
+    try { localStorage.setItem('svitlo.ctrl', k); await ctrlPost('/tuya/cmd', { check: true }); toast('Ключ підійшов — керування ввімкнено'); tuya = null; loadTuya(); syncSub(true); }
     catch (err) { try { localStorage.removeItem('svitlo.ctrl'); } catch (_) {} toast(err.message || 'Не вдалося'); }
     renderSettings(); return;
   }
-  if (e.target.closest('#ctrlForget')) { try { localStorage.removeItem('svitlo.ctrl'); } catch (_) {} toast('Ключ забуто'); renderSettings(); return; }
+  if (e.target.closest('#ctrlForget')) { try { localStorage.removeItem('svitlo.ctrl'); } catch (_) {} toast('Ключ забуто'); tuya = { success: false, configured: true, locked: true }; cache.set('tuya', null); renderSettings(); return; }
   const eco = e.target.closest('#ecoSw'); if (eco && !eco.disabled) {
     const want = eco.getAttribute('aria-checked') !== 'true'; eco.disabled = true;
     try { await ctrlPost('/home/cfg', { eco: want }); eco.setAttribute('aria-checked', String(want)); toast(want ? 'Економ-режим увімкнено 🌿' : 'Економ-режим вимкнено'); } catch (err) { toast(err.message || 'Не вдалося'); }

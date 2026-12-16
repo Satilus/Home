@@ -40,8 +40,12 @@ export default {
         return json({ success: true, events: (st && st.events) || {}, checked: (st && st.checked) || null }, 200, cors);
       }
       if (req.method === 'GET' && path === '/dtekhist') { const H = env.SV ? await env.SV.get('dtekHist', { type: 'json' }) : null; return json({ success: true, days: H || {} }, 200, cors); }
-      if (req.method === 'GET' && path === '/dtek') return await dtek(env, ctx, cors, new URL(req.url).searchParams.has('fresh'));
+      /* ?fresh (без кешу, щоразу до YASNO) — лише з ключем, щоб чужі не смикали сервер ДТЕК */
+      if (req.method === 'GET' && path === '/dtek') return await dtek(env, ctx, cors, new URL(req.url).searchParams.has('fresh') && !(await auth(req, env)));
       if (req.method === 'GET' && path === '/vapid') return json({ pub: (await vapidKeys(env)).pub }, 200, cors);
+      /* усе про квартиру й підписки — лише з ключем CTRL_KEY (X-Key) */
+      const PRIV = (req.method === 'POST' && (path === '/subscribe' || path === '/tuya/cmd')) || (req.method === 'GET' && (path === '/tuya' || path === '/pushlog' || path === '/subs')) || path === '/home/cfg';
+      if (PRIV) { const no = await auth(req, env); if (no) return json({ success: false, configured: !!(env.TUYA_ID && env.TUYA_SECRET), locked: true, error: no.error }, no.status, cors); }
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
       if (req.method === 'GET' && path === '/pushlog' && env.SV) { const st = (await env.SV.get('state', { type: 'json' })) || {}; return json({ checked: st.checked || null, err: st.err || null, log: (st.log || []).map(x => ({ ...x, lagMin: x.since ? Math.round((x.t - x.since) / 6e4) : null })) }, 200, cors); }
       if (req.method === 'GET' && path === '/subs') { const P = env.SV ? await env.SV.get('push', { type: 'json' }) : null; return json({ count: ((P && P.subs) || []).length }, 200, cors); }
@@ -427,6 +431,18 @@ async function keyOk(req, env) {
   const [a, b] = await Promise.all([sha256hex(k), sha256hex(env.CTRL_KEY)]);
   return a === b;
 }
+/* перевірка ключа з лімітом спроб (прив'язка KEYRL у wrangler.toml, 30 одиниць за хвилину з однієї IP):
+   кожен запит з ключем — 1 одиниця, неправильний ключ — ще 9, тобто вгадувати можна ≈ 3 рази на хвилину.
+   null — пропустити; інакше { status, error } */
+export async function auth(req, env) {
+  if (!env.CTRL_KEY) return { status: 403, error: 'ключ керування не налаштовано' };
+  const ip = req.headers.get('CF-Connecting-IP') || 'none', rl = env.KEYRL;
+  if (rl && !(await rl.limit({ key: ip })).success) return { status: 429, error: 'забагато спроб — зачекай хвилину' };
+  if (!req.headers.get('X-Key')) return { status: 403, error: 'потрібен ключ керування' };
+  if (await keyOk(req, env)) return null;
+  if (rl) await rl.limit({ key: ip, delta: 9 }).catch(() => {});
+  return { status: 403, error: 'неправильний ключ' };
+}
 const CMD = { boiler: ['switch_1'], floor: ['switch', 'temp_set'], trv: ['switch', 'temp_set'] };
 async function tuyaCmd(env, dev, code, value) {
   let v = value;
@@ -436,7 +452,6 @@ async function tuyaCmd(env, dev, code, value) {
   HOME = null; await caches.default.delete(new Request('https://cache.local/tuya4')).catch(() => {});
 }
 async function tuyaControl(req, env, cors) {
-  if (!await keyOk(req, env)) return json({ success: false, error: env.CTRL_KEY ? 'неправильний ключ' : 'ключ керування не налаштовано' }, 403, cors);
   const b = await req.json().catch(() => null) || {};
   if (b.check) return json({ success: true }, 200, cors);
   try {
@@ -452,7 +467,6 @@ async function tuyaControl(req, env, cors) {
 async function homeCfg(req, env, cors) {
   const H = (env.SV && await env.SV.get('home', { type: 'json' })) || {};
   if (req.method === 'GET') return json({ success: true, eco: !!H.eco, ctrl: !!env.CTRL_KEY, src: H.src || null }, 200, cors);
-  if (!await keyOk(req, env)) return json({ success: false, error: 'неправильний ключ' }, 403, cors);
   const b = await req.json().catch(() => null) || {};
   if (typeof b.eco === 'boolean') { H.eco = b.eco; if (!b.eco) H.ecoOff = []; await env.SV.put('home', JSON.stringify(H)); }
   return json({ success: true, eco: !!H.eco }, 200, cors);

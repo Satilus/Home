@@ -11,3 +11,13 @@ crons = ["* * * * *"]
 [[kv_namespaces]]
 binding = "SV"
 id = "2cc3df4312bf4b90a9efcbc73c687009"
+
+# Ліміт спроб з ключем керування (cloudflare/svitlo-worker.js → auth): 30 одиниць за хвилину з однієї IP,
+# неправильний ключ коштує 10 — тобто вгадувати можна ≈ 3 рази на хвилину.
+[[ratelimits]]
+name = "KEYRL"
+namespace_id = "4207"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60

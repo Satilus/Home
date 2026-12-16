@@ -135,6 +135,7 @@
   if (typeof document !== 'undefined') document.addEventListener('toggle', e => { const t = e.target; if (!t) return; if (t.id === 'batDet') detOpen = t.open; else if (t.classList && t.classList.contains('room')) { if (t.open) openRooms.add(t.dataset.room); else openRooms.delete(t.dataset.room); } }, true);
   function realHtml(T, kind) {
     if (!T) return '<div class="box muted">Завантаження даних квартири…</div>';
+    if (!T.success && T.locked) return '<div class="box muted">Дані квартири видно лише з ключем керування — введи його в «Налаштуваннях → Керування квартирою».</div>';
     if (!T.success) return T.configured === false ? '' : `<div class="box muted">Не вдалося отримати дані Smart Life${T.error ? ': ' + esc(T.error) : ''}.</div>`;
     const D = (T.devices || []).map(parse), ctrl = !!(T.ctrl && window.SvitloCtrl && window.SvitloCtrl());
     const apt = D.find(d => d.type === 'apt'), net = D.find(d => d.type === 'net'), boil = D.find(d => d.type === 'boiler');

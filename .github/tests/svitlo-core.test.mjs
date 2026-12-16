@@ -184,4 +184,28 @@ await (async () => {
   n++; console.log('✓ Економ-режим: повертає лише те, що сам вимкнув');
 }
 
+// Безпека: квартира, підписки й службові адреси — лише з ключем; неправильний ключ швидко вичерпує ліміт спроб
+{
+  const { default: Wk } = await import('../../cloudflare/svitlo-worker.js');
+  const kv = { push: JSON.stringify({ subs: [] }) }; const counts = new Map();
+  const KEYRL = { limit: async ({ key, delta = 1 }) => { const c = counts.get(key) || 0; if (c >= 30) return { success: false }; counts.set(key, c + delta); return { success: true }; } };
+  const env = { CTRL_KEY: 'correct-long-key-1234567890', TUYA_ID: 'x', TUYA_SECRET: 'y', KEYRL, SV: { get: async k => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
+  const ctx = { waitUntil() {} };
+  const call = (method, path, ip, key, body) => Wk.fetch(new Request('https://w.test' + path, { method, headers: { 'CF-Connecting-IP': ip, 'Content-Type': 'application/json', ...(key ? { 'X-Key': key } : {}) }, body: body ? JSON.stringify(body) : undefined }), env, ctx);
+  const goodSub = { sub: { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } }, sec: 2, low: 0 };
+  for (const [m, pth, b] of [['GET', '/tuya'], ['GET', '/home/cfg'], ['POST', '/home/cfg', { eco: true }], ['POST', '/tuya/cmd', { check: true }], ['POST', '/subscribe', goodSub], ['GET', '/subs'], ['GET', '/pushlog']]) {
+    const r = await call(m, pth, '1.1.1.' + pth.length, '', b); assert.equal(r.status, 403, m + ' ' + pth + ' без ключа');
+    assert.equal((await r.json()).locked, true);
+  }
+  assert.equal(JSON.parse(kv.push).subs.length, 0, 'чужа підписка не збереглась');
+  assert.equal((await call('POST', '/subscribe', '2.2.2.2', env.CTRL_KEY, goodSub)).status, 200);
+  assert.equal(JSON.parse(kv.push).subs.length, 1, 'з ключем підписка зберігається');
+  assert.equal((await call('GET', '/subs', '2.2.2.2', env.CTRL_KEY)).status, 200);
+  assert.equal((await call('POST', '/tuya/cmd', '2.2.2.2', env.CTRL_KEY, { check: true })).status, 200);
+  for (let i = 0; i < 3; i++) assert.equal((await call('POST', '/tuya/cmd', '6.6.6.6', 'guess' + i, { check: true })).status, 403);
+  assert.equal((await call('POST', '/tuya/cmd', '6.6.6.6', env.CTRL_KEY, { check: true })).status, 429, 'після 3 невдалих спроб — пауза навіть для правильного ключа');
+  assert.equal((await call('POST', '/tuya/cmd', '2.2.2.2', env.CTRL_KEY, { check: true })).status, 200, 'інша IP не страждає');
+  n++; console.log('✓ Безпека: квартира й підписки лише з ключем, ліміт спроб вгадування');
+}
+
 console.log(`\nУсі ${n} перевірок пройдено.`);
