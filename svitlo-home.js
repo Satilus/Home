@@ -1,8 +1,13 @@
 /* «Тю і де світло?» — вкладка «Дім»: домашній інвертор MUST PV18-3024 VPM (PV1800, 3 кВт / 24 В) і батарея MUST LP16-24100 (LiFePO4 25,6 В 100 А·год).
    Поки ESP32 не підключено — ДЕМО-дані: правдоподібні значення, узгоджені зі станом світла в секції
-   (світло є → батарея заряджається від мережі; немає → дім живиться від батареї). Справжні дані прийдуть з Worker (/home). */
+   (світло є → батарея заряджається від мережі; немає → дім живиться від батареї). Справжні дані прийдуть з Worker (/home).
+   Над демо — СПРАВЖНІ дані квартири з Tuya / Smart Life (Worker GET /tuya): реле «Квартира» (після АВР: споживання квартири,
+   живлення від мережі або інвертора), реле «Мережа» (перед АВР, коли з'явиться; до того — стан секції з OkLand),
+   бойлер, тепла підлога, термоголовки й датчики за кімнатами, попередження. Назви пристроїв — «Тип кімната». */
 (function () {
   'use strict';
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const nf = (x, d = 1) => Number(x).toLocaleString('uk-UA', { maximumFractionDigits: d });
   const CAP = 100, NOM = 25.6;                       // А·год, номінальна напруга 8S LiFePO4
   const r1 = x => Math.round(x * 10) / 10;
   const hm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -40,6 +45,8 @@
     grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8l-2 6h4l-8 12 2-9H8z"/></svg>',
     inv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 9c1.3-1.6 2.7-1.6 4 0s2.7 1.6 4 0M8 15h8"/></svg>',
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>',
+    drop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg>',
+    therm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 9v7"/></svg>',
     bat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2.5"/><path d="M21 10.5v3"/><path d="M6.5 10v4M9.5 10v4M12.5 10v4"/></svg>'
   };
 
@@ -73,13 +80,97 @@
     </svg><div class="ax"><span>${hm(from)}</span><span>${hm(from + 432e5)}</span><span>зараз</span></div>`;
   }
 
-  function html(kind, segs, now) {
+  /* ---------- справжні дані Tuya ---------- */
+  const isNum = x => typeof x === 'number' && isFinite(x);
+  const tC = x => isNum(x) ? (Math.abs(x) > 60 ? x / 10 : x) : null;                     // запасний множник, якщо опису немає
+  const volts = (d, c = 'cur_voltage') => { let x = d.v[c]; if (!isNum(x)) return null; if (!d.u[c]) while (x > 400) x /= 10; return x; };
+  const amps = d => { const x = d.v.cur_current; if (!isNum(x)) return null; return d.u.cur_current === 'A' ? x : x / 1000; };
+  const watts = d => isNum(d.v.cur_power) ? d.v.cur_power : null;
+  const W = x => x == null ? '—' : x >= 1000 ? nf(x / 1000, 2) + ' кВт' : Math.round(x) + ' Вт';
+  const deg = x => x == null ? '—' : nf(x) + '°';
+  const ROOM = { 'спальні': 'спальня', 'ванній': 'ванна', 'кухні': 'кухня', 'кабінеті': 'кабінет', 'вітальні': 'вітальня', 'коридорі': 'коридор', 'дитячій': 'дитяча' };
+  function parse(dev) {
+    const n = dev.name.trim(), low = n.toLowerCase();
+    let type = 'other';
+    if (/^(реле\s+)?мереж/.test(low)) type = 'net';
+    else if (/квартир/.test(low) && (dev.cat === 'cz' || dev.cat === 'dlq' || 'cur_voltage' in dev.v)) type = 'apt';
+    else if (/^бойлер/.test(low)) type = 'boiler';
+    else if (/^підлог/.test(low)) type = 'floor';
+    else if (/^батаре|^радіатор|^термоголов/.test(low)) type = 'trv';
+    else if (/^датчик/.test(low) || dev.cat === 'wsdcg') type = 'sensor';
+    else if (dev.cat === 'wg2' || /^міст|^шлюз/.test(low)) type = 'hub';
+    let room = n.replace(/^(підлога|батарея|радіатор|термоголовка|датчик(\s+температури)?(\s+(і|та)\s+вологості)?)\s*/i, '').replace(/^(у|в)\s+/i, '').trim();
+    room = room.split(/\s+/).map(w => ROOM[w.toLowerCase()] || w).join(' ');
+    room = room ? room[0].toUpperCase() + room.slice(1) : '';
+    return { ...dev, type, room };
+  }
+
+  function realHtml(T, kind) {
+    if (!T) return '<div class="box muted">Завантаження даних квартири…</div>';
+    if (!T.success) return T.configured === false ? '' : `<div class="box muted">Не вдалося отримати дані Smart Life${T.error ? ': ' + esc(T.error) : ''}.</div>`;
+    const D = (T.devices || []).map(parse);
+    const apt = D.find(d => d.type === 'apt'), net = D.find(d => d.type === 'net'), boil = D.find(d => d.type === 'boiler');
+    let out = '';
+    /* квартира: живлення й споживання */
+    if (apt) {
+      const v = volts(apt), on = apt.online && v != null && v > 100 && apt.v.switch_1 !== false;
+      const city = net && net.online ? (volts(net) || 0) > 100 : kind === 'on' ? true : kind === 'unk' ? null : false;
+      const m = !apt.online ? ['Немає зв\'язку з реле «Квартира»', 'var(--unk)'] : !on ? ['Світла в квартирі немає', 'var(--off)']
+        : city === false ? ['Живлення від інвертора', 'var(--bat)'] : city ? ['Живлення від мережі', 'var(--on)'] : ['Світло в квартирі є', 'var(--on)'];
+      const a = amps(apt);
+      out += `<div class="box hm-apt" style="--c:${m[1]}">
+        <div class="hm-src">${m[0]}</div>
+        <div class="hm-w">${apt.online && on ? esc(W(watts(apt))) : '—'}<small>споживає квартира</small></div>
+        <div class="hm-vi">${[v != null && apt.online ? nf(v) + ' В' : '', a != null && apt.online ? nf(a, 2) + ' А' : ''].filter(Boolean).join(' · ')}</div>
+        <div class="hm-netsrc">${net ? 'Мережа — за реле «' + esc(net.name) + '»' : 'Мережа — за станом секції (OkLand). Реле перед АВР ще не додано.'}</div>
+      </div>`;
+    }
+    /* бойлер */
+    if (boil) {
+      const p = watts(boil), onb = boil.v.switch_1 === true || boil.v.switch === true;
+      const st = !boil.online ? 'немає зв\'язку' : !onb ? 'вимкнено' : p != null && p > 5 ? 'гріє · ' + W(p) : 'увімкнено · не гріє';
+      out += `<h2 class="sec">Бойлер</h2><div class="ilist"><div class="irow" style="--bc:${!boil.online ? 'var(--unk)' : onb && p > 5 ? 'var(--bat)' : onb ? 'var(--on)' : 'var(--unk)'}"><span class="ic">${ICON.drop}</span><div class="bd"><b>${esc(boil.name)}</b><small>${esc(st)}</small></div><div class="hv">${onb && boil.online ? 'Увімк.' : 'Вимк.'}</div></div></div>`;
+    }
+    /* кімнати */
+    const rooms = new Map();
+    for (const d of D) if (['floor', 'trv', 'sensor'].includes(d.type)) { const k = d.room || 'Інше'; if (!rooms.has(k)) rooms.set(k, []); rooms.get(k).push(d); }
+    if (rooms.size) {
+      const rows = [...rooms].map(([room, ds]) => {
+        const sen = ds.find(d => d.type === 'sensor'), trv = ds.find(d => d.type === 'trv'), fl = ds.find(d => d.type === 'floor');
+        const air = sen ? tC(sen.v.va_temperature ?? sen.v.temp_current) : trv ? tC(trv.v.temp_current) : null;
+        const main = air != null ? air : fl ? tC(fl.v.temp_current) : null;
+        const parts = [];
+        if (fl) parts.push('підлога ' + (fl.v.switch ? deg(tC(fl.v.temp_current)) + ' → ' + deg(tC(fl.v.temp_set)) : 'вимк.'));
+        if (trv) parts.push('батарея ' + (trv.v.switch === false ? 'вимк.' : '→ ' + deg(tC(trv.v.temp_set))));
+        if (sen && isNum(sen.v.va_humidity)) parts.push('вологість ' + sen.v.va_humidity + '%');
+        const heat = (fl && fl.v.switch) || (trv && trv.v.switch !== false);
+        return `<div class="irow" style="--bc:${heat ? 'var(--bat)' : 'var(--tint)'}"><span class="ic">${ICON.therm}</span><div class="bd"><b>${esc(room)}</b><small>${esc(parts.join(' · '))}</small></div><div class="hv hm-t">${deg(main)}</div></div>`;
+      }).join('');
+      out += `<h2 class="sec">Кімнати</h2><div class="ilist hm-list">${rows}</div>`;
+    }
+    /* попередження */
+    const warn = [];
+    for (const d of D) {
+      if (d.type === 'hub' && d.online) continue;
+      if (!d.online) warn.push(`«${d.name}» не на зв'язку`);
+      if (isNum(d.v.battery_percentage) && d.v.battery_percentage <= 20) warn.push(`«${d.name}»: батарейки ${d.v.battery_percentage}% — час замінити`);
+      if (d.type === 'trv' && d.v.fault && d.v.fault !== 0) warn.push(`«${d.name}» повідомляє код помилки ${esc(d.v.fault)} — глянь на екран термоголовки`);
+    }
+    if (warn.length) out += `<h2 class="sec">Увага</h2><div class="box hm-warn">${warn.map(w => `<p>${esc(w)}</p>`).join('')}</div>`;
+    const lows = D.filter(d => isNum(d.v.battery_percentage)).map(d => `${d.room || d.name} ${d.v.battery_percentage}%`);
+    out += `<p class="note">Дані Smart Life · ${hm(T.at || Date.now())}${lows.length ? ' · батарейки: ' + esc(lows.join(', ')) : ''}</p>`;
+    return out;
+  }
+
+  function html(kind, segs, now, T) {
+    const real = realHtml(T, kind);
     const d = demo(kind, segs, now);
     const col = d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
     const mode = { charge: ['Заряджається від мережі', 'var(--on)'], grid: ['Від мережі · батарея повна', 'var(--on)'], battery: ['Дім живиться від батареї', 'var(--bat)'] }[d.mode];
     const eta = d.batW < 0 ? `вистачить ≈ ${dur(d.remain * d.volt * 0.9 / -d.batW)}` : d.batW > 0 ? `до повного ≈ ${dur((d.full - d.remain) * d.volt / d.batW)}` : 'заряд не змінюється';
     const vmin = Math.min(...d.cells), vmax = Math.max(...d.cells), delta = Math.round((vmax - vmin) * 1000);
-    return `
+    return real + `
+    <h2 class="sec">Інвертор і батарея</h2>
     <div class="demo-note"><b>Демо</b> Так виглядатиме вкладка, коли ESP32 почне передавати дані з батареї. Числа зараз приблизні й узгоджені зі станом світла в секції.</div>
     <div class="box hm-hero" style="--c:${col}">
       <div class="hm-g">${ring(d.soc, col)}<div class="hm-pct"><b>${d.soc}<span>%</span></b><small>${r1(d.remain)} з ${d.full} А·год</small></div></div>
@@ -104,5 +195,5 @@
     <p class="note">Інвертор MUST PV18-3024 VPM (3 кВт, 24 В) · батарея MUST LP16-24100 (LiFePO4 25,6 В 100 А·год, 8 комірок). Дані надходитимуть через ESP32 по RS485 або Bluetooth.</p>`;
   }
 
-  window.SvitloHome = { html, demo };
+  window.SvitloHome = { html, demo, parse, realHtml };
 })();

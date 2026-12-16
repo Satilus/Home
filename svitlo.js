@@ -84,6 +84,17 @@ function fromLive(j) {
   return { fetched: Date.now(), api: tsOf(j.updated_at), on: j.sections_on ?? null, total: j.sections_total ?? null, sections: out, live: true };
 }
 
+/* квартира з Tuya / Smart Life (Worker кешує 60 с) */
+let tuya = cache.get('tuya');
+async function loadTuya() {
+  try {
+    const r = await fetch(LIVE + '/tuya?t=' + Math.floor(Date.now() / 30e3), { cache: 'no-store' });
+    const j = r.ok ? await r.json() : null;
+    if (j && (j.success || !tuya || !tuya.success)) { tuya = j; if (j.success) cache.set('tuya', j); }
+  } catch (e) {}
+  if (tab === 'home') render();
+}
+
 async function load(force) {
   const btn = $('#refreshBig') || { classList: { add() {}, remove() {} } }; btn.classList.add('spin');
   const q = '?t=' + Math.floor(Date.now() / (force ? 1 : 60e3));
@@ -208,9 +219,9 @@ function render() {
   $('#place').textContent = `${s.building} · ${s.name}`;
   const k = kind(s.group, s.state), g = G[k], run = runStart(s.id);
   if (tab === 'home') {
-    document.documentElement.classList.remove('svone'); clearInterval(tick); $('#place').textContent = 'Квартира · резервне живлення';
+    document.documentElement.classList.remove('svone'); clearInterval(tick); $('#place').textContent = 'Квартира';
     const now = Date.now();
-    $('#app').innerHTML = window.SvitloHome ? SvitloHome.html(k, SC.segments(eventsOf(s.id), now - 864e5, now, now), now) : '';
+    $('#app').innerHTML = window.SvitloHome ? SvitloHome.html(k, SC.segments(eventsOf(s.id), now - 864e5, now, now), now, tuya) : '';
     return;
   }
   const stale = status.fetched && Date.now() - status.fetched > 30 * 60e3;
@@ -447,7 +458,7 @@ document.addEventListener('click', async e => {
   if (e.target.closest('#settingsBtn')) { prevTab = tab; tab = 'settings'; window.TyuSound && TyuSound.play('tick'); render(); scrollTo({ top: 0 }); return; }
   if (e.target.closest('#backBtn')) { tab = prevTab || 'now'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
   const dd = e.target.closest('[data-dday]'); if (dd) { dday = dd.dataset.dday; window.TyuSound && TyuSound.play('tick'); renderDtek(); return; }
-  const tb = e.target.closest('#tabs [data-tab]'); if (tb) { tab = tb.dataset.tab; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); clearInterval(tick); render(); if (tab === 'dtek') loadDtek(); if (tab === 'hist') loadDhist(); return; }
+  const tb = e.target.closest('#tabs [data-tab]'); if (tb) { tab = tb.dataset.tab; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); clearInterval(tick); render(); if (tab === 'dtek') loadDtek(); if (tab === 'hist') loadDhist(); if (tab === 'home') loadTuya(); return; }
   const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
   const rb = e.target.closest('#refreshBig'); if (rb) {
     if (rb.classList.contains('spin')) return;
@@ -481,11 +492,12 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('change', e => { if (e.target.id === 'lowSel') { setCfg({ low: Number(e.target.value) }); syncSub(true); toast('Збережено'); } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { load(); if (tab === 'dtek') loadDtek(); } });
-setInterval(() => { if (document.visibilityState === 'visible') load(); }, 120e3);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { load(); if (tab === 'dtek') loadDtek(); if (tab === 'home') loadTuya(); } });
+setInterval(() => { if (document.visibilityState === 'visible') { load(); if (tab === 'home') loadTuya(); } }, 60e3);
 
 if (cfg().sec !== DEF.sec) { setCfg({ sec: DEF.sec }); setTimeout(() => syncSub(true), 0); }
 if (status || tab === 'dtek') render();
 load();
 loadDtek();
+if (tab === 'home') loadTuya();
 syncSub(false);

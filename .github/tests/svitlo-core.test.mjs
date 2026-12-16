@@ -129,4 +129,13 @@ await (async () => {
   n++; console.log('✓ підпис Tuya збігається з прикладом документації');
 }
 
+{
+  const { scaleOf, tuyaShape } = await import('../../cloudflare/svitlo-worker.js');
+  const sc = scaleOf({ status: [{ code: 'temp_set', type: 'Integer', values: '{"unit":"℃","min":50,"max":350,"scale":1,"step":5}' }, { code: 'switch', type: 'Boolean', values: '{}' }, { code: 'cur_power', type: 'Integer', values: '{"unit":"W","scale":1}' }] });
+  const d = tuyaShape({ id: 'secret-id', local_key: 'k', ip: '1.2.3.4', name: 'Батарея спальня', category: 'wk', online: true, status: [{ code: 'temp_set', value: 220 }, { code: 'switch', value: true }, { code: 'cur_power', value: 14642 }] }, sc);
+  assert.equal(d.v.temp_set, 22); assert.equal(d.u.temp_set, '℃'); assert.equal(d.v.switch, true); assert.equal(d.v.cur_power, 1464.2);
+  assert.ok(!('id' in d) && !('local_key' in d) && !('ip' in d), 'id, ключ та IP назовні не віддаються');
+  n++; console.log('✓ Tuya: множники з опису пристрою, без id/ключів у відповіді');
+}
+
 console.log(`\nУсі ${n} перевірок пройдено.`);
