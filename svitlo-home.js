@@ -123,6 +123,21 @@
     const ws = n.toLowerCase().replace(/[^a-zа-щьюяїієґ'0-9\s]/gi, ' ').split(/\s+/).filter(w => w && !TYPEW.test(w));
     return { key: ws.map(w => w.slice(0, 4)).join(' '), name: ws.map(w => ROOM[w] || w).join(' ') };
   };
+  /* кімнати для вкладки: пристрій «Батарея кухня вітальня» (спільний простір) забирає до себе «Підлога кухня» і «Підлога вітальня»;
+     повертає Map назва → пристрої, у кожного пристрою sub — його власна кімната, якщо вона частина спільної */
+  function groupRooms(D) {
+    const ds = D.filter(d => ['floor', 'trv', 'sensor'].includes(d.type));
+    const keys = [...new Set(ds.map(d => d.roomKey || ''))].map(k => k.split(' ').filter(Boolean));
+    const parent = k => { const w = k.split(' ').filter(Boolean); let best = null;
+      for (const p of keys) if (p.length > w.length && w.length && w.every(x => p.includes(x)) && (!best || p.length > best.length)) best = p;
+      return best ? best.join(' ') : k; };
+    const name = new Map(), out = new Map();
+    for (const d of ds) { const k = parent(d.roomKey || '');
+      if (!name.has(k) && (d.roomKey || '') === k) name.set(k, (d.room || 'Інше').split(' ').length > 1 && k.split(' ').length > 1 ? d.room.split(' ').map((w, i) => i ? w.toLowerCase() : w).join('-') : (d.room || 'Інше')); }
+    for (const d of ds) { const k = parent(d.roomKey || ''), nm = name.get(k) || d.room || 'Інше';
+      if (!out.has(nm)) out.set(nm, []); out.get(nm).push({ ...d, sub: (d.roomKey || '') !== k ? (d.room || '').toLowerCase() : '' }); }
+    return out;
+  }
   function parse(dev) {
     const n = dev.name.trim(), low = n.toLowerCase();
     let type = 'other';
@@ -174,27 +189,29 @@
     }
     /* кімнати */
     const rooms = new Map();
-    const rname = new Map();   // ключ кімнати → назва (перша зустрінута)
-    for (const d of D) if (['floor', 'trv', 'sensor'].includes(d.type)) { const k = d.roomKey || ''; if (!rname.has(k)) rname.set(k, d.room || 'Інше'); const nm = rname.get(k); if (!rooms.has(nm)) rooms.set(nm, []); rooms.get(nm).push(d); }
+    for (const [k, v] of groupRooms(D)) rooms.set(k, v);
     if (rooms.size) {
       const rows = [...rooms].map(([room, ds]) => {
         const sen = ds.find(d => d.type === 'sensor'), trv = ds.find(d => d.type === 'trv'), fl = ds.find(d => d.type === 'floor');
+        const fls = ds.filter(d => d.type === 'floor'), trvs = ds.filter(d => d.type === 'trv');
+        const lbl = d => (d.type === 'floor' ? 'підлога' : 'батарея') + (d.sub ? ' ' + d.sub : '');
         const air = sen ? tC(sen.v.va_temperature ?? sen.v.temp_current) : trv ? tC(trv.v.temp_current) : null;
         const main = air != null ? air : fl ? tC(fl.v.temp_current) : null;
         const parts = [];
-        if (fl) parts.push('підлога ' + (fl.v.switch ? deg(tC(fl.v.temp_current)) + ' → ' + deg(tC(fl.v.temp_set)) : 'вимк.'));
-        if (trv) parts.push('батарея ' + (trv.v.switch === false ? 'вимк.' : '→ ' + deg(tC(trv.v.temp_set))));
+        for (const t of trvs) parts.push(lbl(t) + ' ' + (t.v.switch === false ? 'вимк.' : '→ ' + deg(tC(t.v.temp_set))));
+        if (fls.length && !fls.some(f => f.v.switch)) parts.push('підлога вимк.');   // усі підлоги вимкнені — коротко
+        else for (const f of fls) parts.push(lbl(f) + ' ' + (f.v.switch ? deg(tC(f.v.temp_current)) + ' → ' + deg(tC(f.v.temp_set)) : 'вимк.'));
         if (sen && isNum(sen.v.va_humidity)) parts.push('вологість ' + sen.v.va_humidity + '%');
-        const heat = (fl && fl.v.switch) || (trv && trv.v.switch !== false);
+        const heat = fls.some(f => f.v.switch) || trvs.some(t => t.v.switch !== false);
         const row = `<div class="irow" style="--bc:${heat ? 'var(--bat)' : 'var(--tint)'}"><span class="ic">${trv ? ICON.radiator : fl ? ICON.floor : ICON.sensor}</span><div class="bd"><b>${esc(room)}</b><small>${esc(parts.join(' · '))}</small></div><div class="hv hm-t">${deg(main)}</div></div>`;
-        const cdev = [fl, trv].filter(d => d && d.online);
+        const cdev = [...trvs, ...fls].filter(d => d.online);
         if (!ctrl || !cdev.length) return row;
         /* керування кімнатою: розгортається натисканням; температура кроком 1° (підлога) / 0,5° (батарея) */
         const line = d => { const t = tC(d.v.temp_set), st = d.type === 'floor' ? 1 : 0.5, on = d.v.switch !== false;
           const val = x => Math.round(Math.max(5, Math.min(35, x)) * 10) / 10;
-          return `<div class="rc"><span class="rc-n">${d.type === 'floor' ? 'Підлога' : 'Батарея'}</span>
+          const L = lbl(d); return `<div class="rc"><span class="rc-n">${esc(L[0].toUpperCase() + L.slice(1))}</span>
             <span class="step"><button data-cmd="temp_set" data-name="${esc(d.name)}" data-val="${val(t - st)}" aria-label="Холодніше"${t == null ? ' disabled' : ''}>−</button><b>${deg(t)}</b><button data-cmd="temp_set" data-name="${esc(d.name)}" data-val="${val(t + st)}" aria-label="Тепліше"${t == null ? ' disabled' : ''}>+</button></span>
-            <button class="sw" role="switch" aria-checked="${on}" aria-label="${d.type === 'floor' ? 'Підлога' : 'Батарея'} — ${esc(room)}" data-cmd="switch" data-name="${esc(d.name)}"></button></div>`; };
+            <button class="sw" role="switch" aria-checked="${on}" aria-label="${esc(L)} — ${esc(room)}" data-cmd="switch" data-name="${esc(d.name)}"></button></div>`; };
         return `<details class="room"${openRooms.has(room) ? ' open' : ''} data-room="${esc(room)}"><summary>${row}</summary><div class="rctl">${cdev.map(line).join('')}</div></details>`;
       }).join('');
       out += `<h2 class="sec">Кімнати</h2><div class="ilist hm-list">${rows}</div>`;
@@ -252,5 +269,5 @@
     ` + bottom;
   }
 
-  window.SvitloHome = { html, demo, parse, realHtml, ind, roomOf };
+  window.SvitloHome = { html, demo, parse, realHtml, ind, roomOf, groupRooms };
 })();
