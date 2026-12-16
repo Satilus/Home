@@ -263,9 +263,10 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.deepEqual(ds.map(d => d.type), ['floor', 'trv', 'floor', 'trv', 'floor']);
   assert.equal(new Set(ds.slice(0, 3).map(d => d.roomKey)).size, 1); assert.equal(ds[1].room, 'Ванна');
   assert.equal(ds[3].roomKey, ds[4].roomKey); assert.notEqual(ds[0].roomKey, ds[3].roomKey);
-  const G = window.SvitloHome.groupRooms(['Батарея Кухня вітальня', 'Підлога Кухня', 'Підлога Вітальня', 'Підлога Ванна'].map(P));
-  assert.deepEqual([...G.keys()], ['Кухня-вітальня', 'Ванна'], 'батарея на кухню-вітальню забирає обидві підлоги');
-  assert.deepEqual(G.get('Кухня-вітальня').map(d => d.sub), ['', 'кухня', 'вітальня']);
+  const mk = (name, cat, v) => ({ name, cat, online: true, v, u: {} });
+  const h = window.SvitloHome.realHtml({ success: true, devices: [mk('Підлога Кухня', 'wk', { switch: false }), mk('Батарея Кухня вітальня', 'wkf', { switch: true, temp_set: 16 }), mk('Датчик Кухня вітальня', 'wsdcg', { va_temperature: 21 })] }, 'on');
+  assert.ok(h.indexOf('>Батареї<') > -1 && h.indexOf('>Батареї<') < h.indexOf('>Тепла підлога<'), 'спершу батареї, потім підлога');
+  assert.ok(!h.includes('>Датчики<'), 'датчик кімнати — у рядку її батареї');
 });
 
 console.log(`\nУсі ${n} перевірок пройдено.`);
