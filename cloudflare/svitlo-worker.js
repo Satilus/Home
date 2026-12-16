@@ -6,6 +6,9 @@
 //    POST /subscribe, POST /unsubscribe — підписка пристрою (з його секцією й порогом заряду).
 // Сховище — KV «svitlo» (прив'язка SV): vapid (ключі, створюються тут же, при першому зверненні),
 // state (історія й останні стани), push (підписки). Ключів і паролів у коді немає.
+// 4) GET /tuya — стан домашніх пристроїв Tuya/Moes/Smart Life (лише читання; керування немає).
+//    Ключі хмарного проєкту Tuya — лише в секретах Cloudflare: TUYA_ID, TUYA_SECRET (необов'язково TUYA_HOST,
+//    за замовчуванням https://openapi.tuyaeu.com — дата-центр Central Europe). Назовні не віддаються id, ключі, IP.
 // Розгортання: Cloudflare Workers Builds з wrangler.toml у корені репозиторію — автоматично після push.
 
 const API = 'https://portalbot.clientbot.space/api/light/status/';
@@ -42,6 +45,7 @@ export default {
       if (req.method === 'GET' && path === '/pushlog' && env.SV) { const st = (await env.SV.get('state', { type: 'json' })) || {}; return json({ checked: st.checked || null, err: st.err || null, log: (st.log || []).map(x => ({ ...x, lagMin: x.since ? Math.round((x.t - x.since) / 6e4) : null })) }, 200, cors); }
       if (req.method === 'GET' && path === '/subs') { const P = env.SV ? await env.SV.get('push', { type: 'json' }) : null; return json({ count: ((P && P.subs) || []).length }, 200, cors); }
       if (req.method === 'POST' && path === '/test') return await testPush(req, env, cors);
+      if (req.method === 'GET' && path === '/tuya') return await tuyaDevices(env, ctx, cors);
       if (req.method === 'POST' && path === '/unsubscribe') return await unsubscribe(req, env, cors);
     } catch (e) { return json({ success: false, error: String(e && e.message || e).slice(0, 200) }, 500, cors); }
     return new Response('Not found', { status: 404, headers: cors });
@@ -300,4 +304,63 @@ async function sendPush(sub, msg, v) {
     const r = await fetch(sub.endpoint, { method: 'POST', headers: { Authorization: await vapidHeader(sub.endpoint, v), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'high', Topic: String(msg.tag || 'svitlo').replace(/[^\w-]/g, '').slice(0, 32) }, body: await encryptPayload(sub.keys, JSON.stringify(msg)) });
     return r.status;
   } catch (e) { return 0; }
+}
+
+
+/* ---------- Tuya Cloud (Moes / Smart Life): лише читання стану ---------- */
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+const sha256hex = async t => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
+async function hmacUpper(secret, msg) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg))).toUpperCase();
+}
+/* Підпис Tuya (HMAC-SHA256): str = client_id + access_token + t + nonce + stringToSign;
+   stringToSign = METHOD \n sha256(body) \n [key:value\n заголовків підпису] \n шлях+відсортований запит */
+export async function tuyaSign({ id, secret, token = '', t, nonce, method = 'GET', url, body = '', headers = '' }) {
+  const [path, q] = url.split('?');
+  const sorted = q ? path + '?' + q.split('&').sort().join('&') : path;
+  const sts = method + '\n' + await sha256hex(body) + '\n' + headers + '\n' + sorted;
+  return hmacUpper(secret, id + token + t + nonce + sts);
+}
+let TUYA_TOKEN = null;   // у пам'яті ізолята (живе ~2 год)
+async function tuyaReq(env, url, token) {
+  const host = env.TUYA_HOST || 'https://openapi.tuyaeu.com';
+  const t = String(Date.now()), nonce = crypto.randomUUID().replace(/-/g, '');
+  const sign = await tuyaSign({ id: env.TUYA_ID, secret: env.TUYA_SECRET, token: token || '', t, nonce, url });
+  const h = { client_id: env.TUYA_ID, sign, t, nonce, sign_method: 'HMAC-SHA256' };
+  if (token) h.access_token = token;
+  const r = await fetch(host + url, { headers: h });
+  const j = await r.json();
+  if (!j.success) throw new Error('Tuya: ' + (j.msg || j.code || r.status));
+  return j.result;
+}
+async function tuyaToken(env) {
+  if (TUYA_TOKEN && TUYA_TOKEN.exp > Date.now() + 60e3) return TUYA_TOKEN.tok;
+  const r = await tuyaReq(env, '/v1.0/token?grant_type=1');
+  TUYA_TOKEN = { tok: r.access_token, exp: Date.now() + (r.expire_time || 7200) * 1e3 };
+  return TUYA_TOKEN.tok;
+}
+async function tuyaDevices(env, ctx, cors) {
+  if (!env.TUYA_ID || !env.TUYA_SECRET) return json({ success: false, configured: false }, 200, cors);
+  const key = new Request('https://cache.local/tuya'), cache = caches.default;
+  const hit = await cache.match(key);
+  if (hit) return new Response(hit.body, { headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+  try {
+    const tok = await tuyaToken(env);
+    const r = await tuyaReq(env, '/v1.0/iot-01/associated-users/devices?size=50', tok);
+    const list = (r && (r.devices || r.list)) || [];
+    const out = [];
+    for (const d of list.slice(0, 30)) {
+      let status = d.status;
+      if (!Array.isArray(status)) status = await tuyaReq(env, '/v1.0/devices/' + encodeURIComponent(d.id) + '/status', tok).catch(() => []);
+      out.push({ name: String(d.name || ''), cat: String(d.category || ''), product: String(d.product_name || ''), online: !!d.online,
+        status: (status || []).map(x => ({ code: String(x.code), value: x.value })) });
+    }
+    const body = JSON.stringify({ success: true, configured: true, at: Date.now(), devices: out });
+    ctx.waitUntil(cache.put(key, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=60' } })));
+    return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+  } catch (e) {
+    TUYA_TOKEN = null;
+    return json({ success: false, configured: true, error: String(e.message || e).slice(0, 200) }, 200, cors);
+  }
 }
