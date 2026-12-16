@@ -59,7 +59,7 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(tick(env));
-    ctx.waitUntil(homeTick(env).catch(() => {}));   // квартира (Tuya) щохвилини: пуші, економ-режим (KV — лише при зміні)
+    if (Math.floor(Date.now() / 6e4) % 3 === 0) ctx.waitUntil(homeTick(env).catch(() => {}));   // квартира (Tuya) раз на 3 хв: ~480 викликів/добу ≈ 15 тис./міс з ліміту 30 тис.; KV — лише при зміні
     if (Math.floor(Date.now() / 6e4) % 30 === 0) ctx.waitUntil(recordDtek(env).catch(() => {}));   // графік ДТЕК для «Графік проти факту»
   }
 };
@@ -331,7 +331,7 @@ export async function tuyaSign({ id, secret, token = '', t, nonce, method = 'GET
   const sts = method + '\n' + await sha256hex(body) + '\n' + headers + '\n' + sorted;
   return hmacUpper(secret, id + token + t + nonce + sts);
 }
-let TUYA_TOKEN = null;   // у пам'яті ізолята (живе ~2 год)
+let TUYA_TOKEN = null;   // у пам'яті ізолята, копія — у KV `tuyaTok` (живе ~2 год): нові ізоляти Cron не просять токен щоразу (ліміт Tuya — 30 000 викликів/міс)
 async function tuyaReq(env, url, token, method = 'GET', body = '') {
   const host = env.TUYA_HOST || 'https://openapi.tuyaeu.com';
   const t = String(Date.now()), nonce = crypto.randomUUID().replace(/-/g, '');
@@ -341,13 +341,19 @@ async function tuyaReq(env, url, token, method = 'GET', body = '') {
   if (body) h['Content-Type'] = 'application/json';
   const r = await fetch(host + url, { method, headers: h, body: body || undefined });
   const j = await r.json();
-  if (!j.success) throw new Error('Tuya: ' + (j.msg || j.code || r.status));
+  if (!j.success) {
+    if (token && (j.code === 1010 || j.code === 1011)) { TUYA_TOKEN = null; if (env.SV) await env.SV.delete('tuyaTok').catch(() => {}); }   // токен недійсний — взяти новий
+    throw new Error('Tuya: ' + (j.msg || j.code || r.status));
+  }
   return j.result;
 }
 async function tuyaToken(env) {
   if (TUYA_TOKEN && TUYA_TOKEN.exp > Date.now() + 60e3) return TUYA_TOKEN.tok;
+  const kv = env.SV && await env.SV.get('tuyaTok', { type: 'json' }).catch(() => null);
+  if (kv && kv.exp > Date.now() + 120e3) return (TUYA_TOKEN = kv).tok;
   const r = await tuyaReq(env, '/v1.0/token?grant_type=1');
   TUYA_TOKEN = { tok: r.access_token, exp: Date.now() + (r.expire_time || 7200) * 1e3 };
+  if (env.SV) await env.SV.put('tuyaTok', JSON.stringify(TUYA_TOKEN), { expirationTtl: Math.max(60, Math.floor((TUYA_TOKEN.exp - Date.now()) / 1e3)) }).catch(() => {});
   return TUYA_TOKEN.tok;
 }
 /* Множники й одиниці з опису пристрою (Integer: value / 10^scale). Кеш у KV «tuyaSpec» за пристроєм —
@@ -372,10 +378,13 @@ export function tuyaShape(d, sc) {
   }
   return { name: String(d.name || ''), cat: String(d.category || ''), product: String(d.product_name || ''), online: !!d.online, v, u };
 }
-/* стан усіх пристроїв (з id — лише для внутрішнього вжитку); у пам'яті ізолята на 50 с, щоб сторінка й Cron не дублювали запити */
+/* стан усіх пристроїв (з id — лише для внутрішнього вжитку). Cron (fresh) щоразу питає Tuya й кладе знімок у пам'ять і Cache API;
+   сторінка бере знімок, якщо він молодший за HOME_TTL, — тож перегляд «Дому» майже не витрачає викликів Tuya */
+const HOME_TTL = 4 * 6e4, HOME_KEY = new Request('https://cache.local/tuyaHome');
 let HOME = null;
 async function getHome(env, fresh) {
-  if (!fresh && HOME && Date.now() - HOME.at < 50e3) return HOME;
+  if (!fresh && HOME && Date.now() - HOME.at < HOME_TTL) return HOME;
+  if (!fresh) { const c = await caches.default.match(HOME_KEY).then(r => r && r.json()).catch(() => null); if (c && c.at && Date.now() - c.at < HOME_TTL) return HOME = c; }
   const tok = await tuyaToken(env);
   const r = await tuyaReq(env, '/v1.0/iot-01/associated-users/devices?size=50', tok);
   const list = ((r && (r.devices || r.list)) || []).slice(0, 30);
@@ -389,6 +398,7 @@ async function getHome(env, fresh) {
   }
   if (added && env.SV) await env.SV.put('tuyaSpec2', JSON.stringify(specs)).catch(() => {});
   HOME = { at: Date.now(), devs };
+  await caches.default.put(HOME_KEY, new Response(JSON.stringify(HOME), { headers: { 'Cache-Control': 'max-age=' + HOME_TTL / 1e3 } })).catch(() => {});
   return HOME;
 }
 async function tuyaDevices(env, ctx, cors) {
@@ -449,7 +459,7 @@ async function tuyaCmd(env, dev, code, value) {
   if (code === 'temp_set') { const q = dev.sc[code], sc = q && typeof q[0] === 'number' ? q[0] : 0; v = Math.round(Number(value) * 10 ** sc); }
   const tok = await tuyaToken(env);
   await tuyaReq(env, '/v1.0/devices/' + encodeURIComponent(dev.id) + '/commands', tok, 'POST', JSON.stringify({ commands: [{ code, value: v }] }));
-  HOME = null; await caches.default.delete(new Request('https://cache.local/tuya4')).catch(() => {});
+  HOME = null; await caches.default.delete(HOME_KEY).catch(() => {});
 }
 async function tuyaControl(req, env, cors) {
   const b = await req.json().catch(() => null) || {};
@@ -472,7 +482,7 @@ async function homeCfg(req, env, cors) {
   return json({ success: true, eco: !!H.eco }, 200, cors);
 }
 
-/* ---------- перевірка квартири (з Cron щохвилини; запис у KV лише при зміні стану): пуші про світло в квартирі, економ-режим, стан пристроїв ---------- */
+/* ---------- перевірка квартири (з Cron раз на 3 хв; запис у KV лише при зміні стану): пуші про світло в квартирі, економ-режим, стан пристроїв ---------- */
 const W = x => x == null ? '' : x >= 1000 ? (Math.round(x / 100) / 10) + ' кВт' : Math.round(x) + ' Вт';
 export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd) {
   if (!devsIn && (!env.TUYA_ID || !env.TUYA_SECRET)) return null;
