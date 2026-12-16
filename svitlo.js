@@ -146,25 +146,10 @@ const updText = () => status && status.fetched ? `${status.live ? 'Оновле�
 /* ---------- головний індикатор: плаский об'ємний прямокутник ----------
    мережа — суцільна зелена смуга з вилкою, пульсує; від інвертора — форма батареї з жовтою заливкою за зарядом
    аварійного інвертора (< 20 % — червона); живлення немає — порожня батарея з червоною рамкою; немає даних — сіра смуга */
-const IND = {
-  plug: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z" fill="currentColor"/><path d="M12 17v5"/></svg>',
-  bolt: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.6 2 5 13.4h6.1L9.9 22 19 10.3h-6.2z"/></svg>',
-  off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.6 2 5 13.4h6.1L9.9 22 19 10.3h-6.2z"/><path d="M3 3l18 18"/></svg>',
-  unk: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>'
-};
 function indicator(k, s) {
   const m = s.inverters.find(i => /опален|вода/i.test(i.name)) || s.inverters.filter(i => i.battery != null).sort((a, b) => a.battery - b.battery)[0];
-  const pct = k === 'battery' && m && m.battery != null ? Math.max(0, Math.min(100, m.battery)) : null;
-  const lvl = k === 'on' ? 100 : k === 'battery' ? (pct == null ? 0 : pct) : 0;
-  const shape = k === 'battery' || k === 'off' ? 'bat' : 'flat';
-  const icon = k === 'on' ? IND.plug : k === 'battery' ? IND.bolt : IND[k];
-  const txt = k === 'on' ? 'Мережа' : k === 'battery' ? (pct == null ? 'Від батарей' : pct + '%') : k === 'off' ? 'Немає живлення' : 'Немає даних';
-  const lab = st => `<div class="ind-lab"${st ? ` style="${st}"` : ''}>${icon}<span>${txt}</span></div>`;
-  /* напис — цілком у заливці, якщо вона широка, інакше — на порожній частині, щоб не різався краєм заливки */
-  const inFill = lvl >= 35;
-  return `<div class="ind k-${k}${k === 'battery' && pct != null && pct < 20 ? ' low' : ''} s-${shape}" role="img" aria-label="${esc(G[k].t + (pct != null ? ', заряд ' + pct + '%' : ''))}">
-    <div class="ind-body">${lvl ? `<div class="ind-fill" style="width:${lvl}%">${inFill ? lab() : ''}</div>` : ''}${inFill ? '' : lab(lvl ? `left:${lvl}%;width:${100 - lvl}%` : '')}</div><div class="ind-nub"></div>
-  </div>`;
+  const pct = k === 'battery' && m && m.battery != null ? m.battery : null;
+  return SvitloHome.ind(k, pct, G[k].t);
 }
 
 /* ---------- «Останні зміни»: вертикальна стрічка часу ---------- */

@@ -80,6 +80,28 @@
     </svg><div class="ax"><span>${hm(from)}</span><span>${hm(from + 432e5)}</span><span>зараз</span></div>`;
   }
 
+  /* ---------- головний індикатор (спільний для «Моніторингу» і «Дому»): плаский об'ємний прямокутник ----------
+     k: on — мережа (зелена смуга з вилкою, пульсує); battery — від батарей секції (форма батареї, жовта заливка за pct, < 20 % червона);
+     inv — квартира від домашнього інвертора, заряд невідомий (батарея з жовтою рамкою); off — порожня батарея з червоною рамкою; unk — сіра смуга */
+  const IG = {
+    plug: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z" fill="currentColor"/><path d="M12 17v5"/></svg>',
+    bolt: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.6 2 5 13.4h6.1L9.9 22 19 10.3h-6.2z"/></svg>',
+    off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.6 2 5 13.4h6.1L9.9 22 19 10.3h-6.2z"/><path d="M3 3l18 18"/></svg>',
+    unk: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>'
+  };
+  function ind(k, pct, aria) {
+    if (pct != null) pct = Math.max(0, Math.min(100, Math.round(pct)));
+    const lvl = k === 'on' ? 100 : k === 'battery' && pct != null ? pct : 0;
+    const shape = k === 'battery' || k === 'off' || k === 'inv' ? 'bat' : 'flat';
+    const icon = k === 'on' ? IG.plug : k === 'battery' || k === 'inv' ? IG.bolt : IG[k];
+    const txt = k === 'on' ? 'Мережа' : k === 'battery' ? (pct == null ? 'Від батарей' : pct + '%') : k === 'inv' ? 'Інвертор' : k === 'off' ? 'Немає живлення' : 'Немає даних';
+    const lab = st => `<div class="ind-lab"${st ? ` style="${st}"` : ''}>${icon}<span>${txt}</span></div>`;
+    const inFill = lvl >= 35;   // напис цілком у широкій заливці, інакше — на порожній частині, щоб не різався краєм
+    return `<div class="ind k-${k}${k === 'battery' && pct != null && pct < 20 ? ' low' : ''} s-${shape}" role="img" aria-label="${esc((aria || txt) + (pct != null ? ', заряд ' + pct + '%' : ''))}">
+      <div class="ind-body">${lvl ? `<div class="ind-fill" style="width:${lvl}%">${inFill ? lab() : ''}</div>` : ''}${inFill ? '' : lab(lvl ? `left:${lvl}%;width:${100 - lvl}%` : '')}</div><div class="ind-nub"></div>
+    </div>`;
+  }
+
   /* ---------- справжні дані Tuya ---------- */
   const isNum = x => typeof x === 'number' && isFinite(x);
   const tC = x => isNum(x) ? (Math.abs(x) > 60 ? x / 10 : x) : null;                     // запасний множник, якщо опису немає
@@ -115,14 +137,13 @@
     if (apt) {
       const v = volts(apt), on = apt.online && v != null && v > 100 && apt.v.switch_1 !== false;
       const city = net && net.online ? (volts(net) || 0) > 100 : kind === 'on' ? true : kind === 'unk' ? null : false;
-      const m = !apt.online ? ['Немає зв\'язку з реле «Квартира»', 'var(--unk)'] : !on ? ['Світла в квартирі немає', 'var(--off)']
-        : city === false ? ['Живлення від інвертора', 'var(--bat)'] : city ? ['Живлення від мережі', 'var(--on)'] : ['Світло в квартирі є', 'var(--on)'];
-      const a = amps(apt);
-      out += `<div class="box hm-apt" style="--c:${m[1]}">
-        <div class="hm-src">${m[0]}</div>
-        <div class="hm-w">${apt.online && on ? esc(W(watts(apt))) : '—'}<small>споживає квартира</small></div>
-        <div class="hm-vi">${[v != null && apt.online ? nf(v) + ' В' : '', a != null && apt.online ? nf(a, 2) + ' А' : ''].filter(Boolean).join(' · ')}</div>
-        <div class="hm-netsrc">${net ? 'Мережа — за реле «' + esc(net.name) + '»' : 'Мережа — за станом секції (OkLand). Реле перед АВР ще не додано.'}</div>
+      const st = !apt.online ? ['unk', 'Немає зв\'язку з реле'] : !on ? ['off', 'Світла в квартирі немає'] : city === false ? ['inv', 'Живлення від інвертора'] : ['on', city ? 'Живлення від мережі' : 'Світло в квартирі є'];
+      const p = watts(apt);
+      out += `<div class="box hm-apt">
+        ${ind(st[0], null, st[1])}
+        <h2>${st[1]}</h2>
+        ${apt.online && on ? `<div class="hm-use"><b>${esc(W(p))}</b> споживає квартира${v != null ? ' · ' + nf(v, 0) + ' В' : ''}</div>` : ''}
+        <div class="hm-netsrc">${net ? 'Мережа — за реле «' + esc(net.name) + '»' : 'Мережа — за станом секції в OkLand'}</div>
       </div>`;
     }
     /* бойлер */
@@ -195,5 +216,5 @@
     <p class="note">Інвертор MUST PV18-3024 VPM (3 кВт, 24 В) · батарея MUST LP16-24100 (LiFePO4 25,6 В 100 А·год, 8 комірок). Дані надходитимуть через ESP32 по RS485 або Bluetooth.</p>`;
   }
 
-  window.SvitloHome = { html, demo, parse, realHtml };
+  window.SvitloHome = { html, demo, parse, realHtml, ind };
 })();
