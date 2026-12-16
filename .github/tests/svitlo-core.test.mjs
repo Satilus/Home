@@ -193,6 +193,10 @@ await (async () => {
     const r = await homeTick(env2, T0 + 5 * M, devs(false), async () => {});
     assert.equal(r.msgs.length, 1, 'економ-режим — у тому ж пуші, без окремого');
     assert.equal(r.msgs[0].body, 'Тримаємось на інверторі, квартира бере 300 Вт.\n♨️ Бойлер відпочиває 😴\n🌿 Підлога ванна теж відпочиває 😴'); }
+  { const { widgetShape } = await import('../../cloudflare/svitlo-worker.js');
+    const w = widgetShape(devs(false), { src: 'inv', srcAt: T0, ecoOff: ['Бойлер'] });
+    assert.equal(w.src, 'inv'); assert.equal(w.since, T0); assert.equal(w.w, 300); assert.equal(w.boiler.eco, true); assert.equal(w.boiler.line, 'Бойлер відпочиває 😴'); assert.equal(w.battery, null);
+    assert.equal(widgetShape(devs(true), { src: 'inv', srcAt: T0 }).since, null, 'стан ще не збережено — без «вже …»'); }
   n++; console.log('✓ Економ-режим: повертає лише те, що сам вимкнув');
 }
 
@@ -205,7 +209,7 @@ await (async () => {
   const ctx = { waitUntil() {} };
   const call = (method, path, ip, key, body) => Wk.fetch(new Request('https://w.test' + path, { method, headers: { 'CF-Connecting-IP': ip, 'Content-Type': 'application/json', ...(key ? { 'X-Key': key } : {}) }, body: body ? JSON.stringify(body) : undefined }), env, ctx);
   const goodSub = { sub: { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } }, sec: 2, low: 0 };
-  for (const [m, pth, b] of [['GET', '/tuya'], ['GET', '/home/cfg'], ['POST', '/home/cfg', { eco: true }], ['POST', '/tuya/cmd', { check: true }], ['POST', '/subscribe', goodSub], ['GET', '/subs'], ['GET', '/pushlog']]) {
+  for (const [m, pth, b] of [['GET', '/tuya'], ['GET', '/home/cfg'], ['POST', '/home/cfg', { eco: true }], ['POST', '/tuya/cmd', { check: true }], ['POST', '/subscribe', goodSub], ['GET', '/subs'], ['GET', '/pushlog'], ['GET', '/home/widget']]) {
     const r = await call(m, pth, '1.1.1.' + pth.length, '', b); assert.equal(r.status, 403, m + ' ' + pth + ' без ключа');
     assert.equal((await r.json()).locked, true);
   }

@@ -44,7 +44,7 @@ export default {
       if (req.method === 'GET' && path === '/dtek') return await dtek(env, ctx, cors, new URL(req.url).searchParams.has('fresh') && !(await auth(req, env)));
       if (req.method === 'GET' && path === '/vapid') return json({ pub: (await vapidKeys(env)).pub }, 200, cors);
       /* усе про квартиру й підписки — лише з ключем CTRL_KEY (X-Key) */
-      const PRIV = (req.method === 'POST' && (path === '/subscribe' || path === '/tuya/cmd')) || (req.method === 'GET' && (path === '/tuya' || path === '/pushlog' || path === '/subs')) || path === '/home/cfg';
+      const PRIV = (req.method === 'POST' && (path === '/subscribe' || path === '/tuya/cmd')) || (req.method === 'GET' && (path === '/tuya' || path === '/pushlog' || path === '/subs' || path === '/home/widget')) || path === '/home/cfg';
       if (PRIV) { const no = await auth(req, env); if (no) return json({ success: false, configured: !!(env.TUYA_ID && env.TUYA_SECRET), locked: true, error: no.error }, no.status, cors); }
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
       if (req.method === 'GET' && path === '/pushlog' && env.SV) { const st = (await env.SV.get('state', { type: 'json' })) || {}; return json({ checked: st.checked || null, err: st.err || null, log: (st.log || []).map(x => ({ ...x, lagMin: x.since ? Math.round((x.t - x.since) / 6e4) : null })) }, 200, cors); }
@@ -52,6 +52,7 @@ export default {
       if (req.method === 'POST' && path === '/test') return await testPush(req, env, cors);
       if (req.method === 'GET' && path === '/tuya') return await tuyaDevices(env, ctx, cors);
       if (req.method === 'POST' && path === '/tuya/cmd') return await tuyaControl(req, env, cors);
+      if (req.method === 'GET' && path === '/home/widget') return await homeWidget(env, cors);
       if (path === '/home/cfg' && (req.method === 'GET' || req.method === 'POST')) return await homeCfg(req, env, cors);
       if (req.method === 'POST' && path === '/unsubscribe') return await unsubscribe(req, env, cors);
     } catch (e) { return json({ success: false, error: String(e && e.message || e).slice(0, 200) }, 500, cors); }
@@ -482,6 +483,22 @@ async function tuyaControl(req, env, cors) {
     if (b.code !== 'temp_set' && env.SV) { const Hs = (await env.SV.get('home', { type: 'json' })) || {}; if ((Hs.ecoOff || []).includes(dev.name)) { Hs.ecoOff = Hs.ecoOff.filter(x => x !== dev.name); await env.SV.put('home', JSON.stringify(Hs)).catch(() => {}); } }
     return json({ success: true }, 200, cors);
   } catch (e) { TUYA_TOKEN = null; return json({ success: false, error: String(e.message || e).slice(0, 200) }, 502, cors); }
+}
+/* коротка зведена відповідь для віджета iPhone: світло в квартирі, бойлер, заряд домашнього акумулятора (поки null — дані дасть ESP32).
+   Бере знімок стану з кешу (getHome без fresh), тож ліміт Tuya не витрачає */
+export function widgetShape(devs, H = {}) {
+  const src = homeSrc(devs), b = devs.find(d => kindOf(d) === 'boiler'), apt = devs.find(d => kindOf(d) === 'apt');
+  return { success: true, src: src || 'unk', since: H.src === src ? H.srcAt || null : null, eco: !!H.eco,
+    w: apt && apt.online && typeof apt.v.cur_power === 'number' ? apt.v.cur_power : null,
+    boiler: b ? { online: !!b.online, on: !!b.v.switch_1, w: typeof b.v.cur_power === 'number' ? b.v.cur_power : null, eco: (H.ecoOff || []).includes(b.name), line: boilerLine(b, src, (H.ecoOff || []).includes(b.name) ? [b.name] : []) } : null,
+    battery: null };
+}
+async function homeWidget(env, cors) {
+  if (!env.TUYA_ID || !env.TUYA_SECRET) return json({ success: false, configured: false }, 200, cors);
+  try {
+    const [Hm, H] = await Promise.all([getHome(env), env.SV ? env.SV.get('home', { type: 'json' }) : null]);
+    return json({ ...widgetShape(Hm.devs, H || {}), at: Hm.at }, 200, cors);
+  } catch (e) { TUYA_TOKEN = null; return json({ success: false, error: String(e.message || e).slice(0, 200) }, 200, cors); }
 }
 async function homeCfg(req, env, cors) {
   const H = (env.SV && await env.SV.get('home', { type: 'json' })) || {};

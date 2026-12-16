@@ -1,220 +1,112 @@
-// «Тю і де світло?» — віджет для Scriptable (iPhone). Чи є світло в секції ЖК Окланд.
-// Встановлення: App Store → Scriptable → «+» → вставити цей код → назвати «Тю і де світло?».
+// «Тю і де світло?» — віджет для Scriptable (iPhone). Світло в квартирі, заряд домашнього акумулятора, бойлер.
+// Встановлення: App Store → Scriptable → «+» → вставити цей код → назвати «Тю і де світло?» → ▶︎ (один раз ввести ключ керування).
 // Головний екран: утримати порожнє місце → «Редагувати» → «Додати віджет» → Scriptable → розмір → торкнутися віджета → Script: «Тю і де світло?».
-// Parameter віджета — номер секції з API (за замовчуванням 2 = Будинок 56 · Секція 3).
-// Розміри: малий, середній, а також віджети екрана блокування (круглий, прямокутний, рядок).
-// Дані — з нашого сервера (той самий, що й у застосунку): стан наживо, історія для тривалості й смуги дня, графік ДТЕК.
+// Розміри: малий, середній, а також екран блокування (круглий, прямокутний, рядок над годинником).
+// Колір віджета = світло в квартирі: зелений — від мережі, жовтий — працює інвертор, червоний — світла немає, сірий — немає даних.
+// Дані — з нашого сервера (GET /home/widget, лише з ключем CTRL_KEY), а не з Tuya напряму: ліміт Tuya віджет не витрачає.
+// Ключ зберігається в Keychain iPhone (не в коді). Змінити ключ — запустити скрипт у Scriptable й вибрати «Змінити ключ».
 
-const SEC = Number(args.widgetParameter || 2);
 const LIVE = 'https://home.gfatalll.workers.dev';
 const APP = 'https://satilus.github.io/Home/svitlo.html';
-const C = { on: Color.dynamic(new Color('#34C759'), new Color('#30D158')), battery: Color.dynamic(new Color('#FF9500'), new Color('#FF9F0A')), off: Color.dynamic(new Color('#FF3B30'), new Color('#FF453A')), unk: new Color('#8E8E93') };
-const INK = Color.dynamic(new Color('#000000'), new Color('#FFFFFF'));
-const MUTED = Color.dynamic(new Color('#6C6C70'), new Color('#98989F'));
-const BG = Color.dynamic(new Color('#FFFFFF'), new Color('#1C1C1E'));
-const TRACK = Color.dynamic(new Color('#E5E5EA'), new Color('#3A3A3C'));
-const T = { on: 'Світло є', battery: 'Світла немає', off: 'Живлення немає', unk: 'Немає даних' };
-/* SF Symbols (у Scriptable — клас SFSymbol); якщо символу немає в цій версії iOS — запасний */
+const KEY = 'svitlo.ctrl';
+const WHITE = Color.white(), SOFT = new Color('#FFFFFF', 0.85), CHIP = new Color('#FFFFFF', 0.2), TRACKC = new Color('#FFFFFF', 0.28);
+const S = {
+  grid: { g: ['#3DD26A', '#1F9D45'], t: 'Світло є', e: 'від мережі', ic: 'lightbulb.fill', dot: '🟢' },
+  on: { g: ['#3DD26A', '#1F9D45'], t: 'Світло є', e: '', ic: 'lightbulb.fill', dot: '🟢' },
+  inv: { g: ['#FFC93C', '#F59E0B'], t: 'Світла немає', e: 'працює інвертор', ic: 'battery.75percent', dot: '🟡' },
+  none: { g: ['#FF6259', '#D93025'], t: 'Світла немає', e: 'зовсім', ic: 'moon.fill', dot: '🔴' },
+  unk: { g: ['#9A9AA0', '#6C6C72'], t: 'Немає даних', e: 'реле не на зв\'язку', ic: 'questionmark.circle.fill', dot: '⚪️' },
+  lock: { g: ['#9A9AA0', '#6C6C72'], t: 'Потрібен ключ', e: 'відкрий скрипт у Scriptable', ic: 'key.fill', dot: '🔑' },
+};
 const sym = n => (SFSymbol.named(n) || SFSymbol.named('bolt.fill')).image;
-const SYM = { on: 'lightbulb.fill', battery: 'battery.75percent', off: 'lightbulb.slash.fill', unk: 'questionmark.circle.fill' };
+const fm = FileManager.local(), CACHE = fm.joinPath(fm.cacheDirectory(), 'svitlo-home-widget.json');
+const kw = w => w == null ? '' : w >= 1000 ? String(Math.round(w / 100) / 10).replace('.', ',') + ' кВт' : Math.round(w) + ' Вт';
+const dur = ms => { const m = Math.max(1, Math.round(ms / 6e4)), h = Math.floor(m / 60); return h ? `${h} год${m % 60 ? ' ' + String(m % 60).padStart(2, '0') + ' хв' : ''}` : `${m} хв`; };
 
-async function json(url) { const r = new Request(url); r.timeoutInterval = 15; r.headers = { Accept: 'application/json' }; return r.loadJSON(); }
-const kindOf = (state, power) => state === 'grid' || state === 'charging' ? 'on' : state === 'battery' ? 'battery' : state === 'off' ? 'off' : power ? 'on' : 'unk';
-const fm = FileManager.local(), CACHE = fm.joinPath(fm.cacheDirectory(), 'svitlo-widget.json');
-
-/* стан секції наживо */
-async function getSection() {
-  const j = await json(LIVE + '/status');
-  let s = null, b = null;
-  for (const bl of j.buildings || []) for (const x of bl.sections || []) if (x.id === SEC) { s = x; b = bl; }
-  if (!s) throw new Error('секцію не знайдено');
-  const ib = ((j.inverters || {}).buildings || []).find(x => x.building === b.building);
-  const inv = ((ib && ib.sections || []).find(x => x.id === SEC) || {}).inverters || [];
-  const main = inv.find(i => /опален|вода/i.test(i.name || '')) || inv[0] || {};
-  const lift = inv.find(i => /інвертор\s*\d/i.test(i.name || '') && i !== main);
-  const pct = i => i && typeof i.battery_percent === 'number' ? i.battery_percent : null;
-  return { place: `${String(b.name).replace('Будинок ', 'Буд. ')} · ${String(s.name).replace('Секція ', 'С')}`, kind: kindOf(s.state, inv.some(i => i.has_power)), battery: pct(main), lift: pct(lift), left: main.to_empty_text || '', full: main.to_full_text || '' };
+/* ключ керування: з Keychain; у застосунку Scriptable — запитати, якщо немає */
+async function askKey() {
+  const a = new Alert(); a.title = 'Ключ керування'; a.message = 'Той самий, що в застосунку «Тю і де світло?» (Налаштування → Керування квартирою).';
+  a.addSecureTextField('Ключ', ''); a.addAction('Зберегти'); a.addCancelAction('Скасувати');
+  if (await a.present() === -1) return null;
+  const k = a.textFieldValue(0).trim(); if (k) Keychain.set(KEY, k); return k || null;
+}
+async function load(key) {
+  const r = new Request(LIVE + '/home/widget'); r.timeoutInterval = 15; r.headers = { Accept: 'application/json', 'X-Key': key };
+  const j = await r.loadJSON();
+  if (j && j.locked) return { locked: true, error: j.error };
+  if (!j || !j.success) throw new Error((j && j.error) || 'сервер не відповів');
+  fm.writeString(CACHE, JSON.stringify({ ...j, savedAt: Date.now() }));
+  return j;
 }
 
-/* історія: початок поточного періоду «є/немає» (короткі «немає даних» < 10 хв не розривають) і смуга сьогоднішнього дня */
-async function getHistory(kind) {
-  const h = await json(LIVE + '/history');
-  const ev = (h.events || {})[SEC] || [], now = Date.now(), d0 = new Date(); d0.setHours(0, 0, 0, 0);
-  const grp = e => e[1] === 'on' ? 'on' : e[1] === 'off' ? 'off' : 'unk';
-  const want = kind === 'on' ? 'on' : kind === 'unk' ? null : 'off';
-  let start = null, exact = false;
-  if (want) {
-    for (let i = ev.length - 1; i >= 0; i--) {
-      const g = grp(ev[i]), end = i + 1 < ev.length ? ev[i + 1][0] : now;
-      if (g === want) { start = ev[i][0]; exact = i > 0; continue; }
-      if (g === 'unk' && end - ev[i][0] < 10 * 60e3 && ev[i][2] !== 'gap') continue;
-      exact = g !== 'unk'; break;   // після пропуску в даних початок невідомий — «понад»
-    }
-  }
-  const from = d0.getTime(), seg = [];
-  ev.forEach((e, i) => {
-    const a = Math.max(e[0], from), b = Math.min(i + 1 < ev.length ? ev[i + 1][0] : now, now);
-    if (b > a) seg.push({ a: (a - from) / 864e5, b: (b - from) / 864e5, k: e[1] === 'on' ? 'on' : e[1] === 'off' ? (e[2] === 'off' ? 'off' : 'battery') : 'unk' });
-  });
-  return { start, exact, seg };
-}
-
-/* графік ДТЕК: найближче відключення або увімкнення */
-async function getDtek() {
-  const j = await json(LIVE + '/dtek');
-  const sc = j && j.schedule; if (!sc) return null;
-  const outs = [];
-  for (const k of ['today', 'tomorrow']) {
-    const day = sc[k]; if (!day || !day.date) continue;
-    if (day.status === 'EmergencyShutdowns') return { emergency: true };
-    const d0 = new Date(String(day.date).slice(0, 10) + 'T00:00:00').getTime();
-    for (const x of day.slots || []) if (x.type === 'Definite') {
-      const o = { s: d0 + x.start * 60e3, e: d0 + x.end * 60e3 }, l = outs[outs.length - 1];
-      if (l && o.s <= l.e) l.e = Math.max(l.e, o.e); else outs.push(o);
-    }
-  }
-  const now = Date.now(), cur = outs.find(o => o.s <= now && now < o.e), next = outs.find(o => o.s > now);
-  if (cur) return { on: cur.e };
-  if (next) return { off: next.s, until: next.e };
-  return { none: true };
-}
-
-function dur(ms) { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.floor(m / 60); return h >= 24 ? `${Math.floor(h / 24)} д ${h % 24} год` : h ? `${h} год ${m % 60} хв` : `${m} хв`; }
-function hm(t) { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
-function at(t) { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return (t >= d0.getTime() + 864e5 ? 'завтра о ' : 'о ') + hm(t); }
-function dtekText(d) {
-  if (!d) return '';
-  if (d.emergency) return 'Екстрені відключення';
-  if (d.on) return 'Увімкнення за графіком ' + at(d.on);
-  if (d.off) return 'Відключення за графіком ' + at(d.off);
-  return 'Відключень за графіком немає';
-}
-
-/* смуга сьогоднішнього дня з поділками 6/12/18 і позначкою «зараз» */
-function timelineImage(seg, w, h) {
-  const dc = new DrawContext(); dc.size = new Size(w, h); dc.opaque = false; dc.respectScreenScale = true;
-  const r = h / 2, clip = new Path(); clip.addRoundedRect(new Rect(0, 0, w, h), r, r);
-  dc.addPath(clip); dc.setFillColor(new Color('#8E8E93', 0.28)); dc.fillPath();
-  for (const s of seg) { const p = new Path(); p.addRoundedRect(new Rect(s.a * w, 0, Math.max(2, (s.b - s.a) * w), h), r, r); dc.addPath(p); dc.setFillColor(C[s.k]); dc.fillPath(); }
-  for (const q of [0.25, 0.5, 0.75]) { const t = new Path(); t.addRect(new Rect(q * w - 0.5, 0, 1, h)); dc.addPath(t); dc.setFillColor(new Color('#000000', 0.18)); dc.fillPath(); }
-  const nx = Math.min(w - 3, ((Date.now() - new Date().setHours(0, 0, 0, 0)) / 864e5) * w);
-  const n = new Path(); n.addRoundedRect(new Rect(nx - 1.5, -1, 3, h + 2), 1.5, 1.5); dc.addPath(n); dc.setFillColor(Color.white()); dc.fillPath();
-  return dc.getImage();
-}
-/* кільце заряду (як «Батареї» в iOS): дуга від 12 години за годинниковою стрілкою */
-function ringImage(pct, color, size, line) {
+/* кільце заряду; pct == null — «—» (дані про акумулятор дасть ESP32) */
+function ring(pct, size, line, fontSize) {
   const dc = new DrawContext(); dc.size = new Size(size, size); dc.opaque = false; dc.respectScreenScale = true;
-  const c = size / 2, R = c - line / 2;
-  const arc = (from, to, col) => {
-    const pts = [], n = Math.max(2, Math.ceil((to - from) * 120));
-    for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + 2 * Math.PI * (from + (to - from) * i / n); pts.push(new Point(c + R * Math.cos(a), c + R * Math.sin(a))); }
-    const p = new Path(); p.addLines(pts); dc.addPath(p); dc.setStrokeColor(col); dc.setLineWidth(line); dc.strokePath();
-    for (const q of [pts[0], pts[pts.length - 1]]) { const d = new Path(); d.addEllipse(new Rect(q.x - line / 2, q.y - line / 2, line, line)); dc.addPath(d); dc.setFillColor(col); dc.fillPath(); }
-  };
-  arc(0, 0.999, new Color('#8E8E93', 0.3));
-  if (pct > 0) arc(0, Math.min(0.999, pct / 100), color);
+  const r = (size - line) / 2, c = size / 2;
+  dc.setStrokeColor(TRACKC); dc.setLineWidth(line); dc.strokeEllipse(new Rect(line / 2, line / 2, size - line, size - line));
+  if (pct != null && pct > 0) {
+    const p = new Path(), pts = [], n = Math.max(2, Math.round(90 * pct / 100));
+    for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + (2 * Math.PI * pct / 100) * i / n; pts.push(new Point(c + r * Math.cos(a), c + r * Math.sin(a))); }
+    p.addLines(pts); dc.addPath(p); dc.setStrokeColor(WHITE); dc.setLineWidth(line); dc.strokePath();
+  }
+  dc.setTextAlignedCenter(); dc.setTextColor(WHITE); dc.setFont(Font.heavySystemFont(fontSize));
+  dc.drawTextInRect(pct == null ? '—' : Math.round(pct) + '%', new Rect(0, c - fontSize * 0.62, size, fontSize * 1.3));
   return dc.getImage();
 }
-const lvl = p => p == null ? C.unk : p <= 20 ? C.off : p <= 50 ? C.battery : C.on;
-
-async function load() {
-  try {
-    const s = await getSection();
-    const [hi, dt] = await Promise.all([getHistory(s.kind).catch(() => null), getDtek().catch(() => null)]);
-    const out = { ...s, start: hi && hi.start, exact: hi && hi.exact, seg: hi ? hi.seg : [], dtek: dt, at: Date.now() };
-    fm.writeString(CACHE, JSON.stringify(out));
-    return out;
-  } catch (e) {
-    if (fm.fileExists(CACHE)) { const o = JSON.parse(fm.readString(CACHE)); o.stale = true; return o; }
-    return { place: 'Світло', kind: 'unk', battery: null, left: '', seg: [], stale: true, at: Date.now() };
-  }
+const txt = (st, s, font, color = WHITE, lines = 1) => { const t = st.addText(s); t.font = font; t.textColor = color; t.lineLimit = lines; t.minimumScaleFactor = 0.7; return t; };
+function chip(st, s, size) { const c = st.addStack(); c.backgroundColor = CHIP; c.cornerRadius = 10; c.setPadding(5, 8, 5, 8); txt(c, s, Font.semiboldSystemFont(size)); return c; }
+function boilerText(d, small) {
+  const b = d.boiler; if (!b) return '';
+  let s = b.line || ''; if (small) s = s.replace(/^Бойлер\s+/, '');
+  if (!small && b.on && (b.w || 0) > 50 && !/інвертора/.test(s)) s += ' · ' + kw(b.w);
+  return '♨️ ' + s;
 }
 
-function bg(kind) {
-  /* легкий відтінок кольору стану поверх системного фону — читається з першого погляду */
-  const g = new LinearGradient(); g.locations = [0, 1];
-  const tint = { on: ['#E8F8EC', '#10301A'], battery: ['#FFF3E0', '#33240C'], off: ['#FFE9E7', '#3A1412'], unk: ['#F2F2F7', '#1C1C1E'] }[kind];
-  g.colors = [Color.dynamic(new Color(tint[0]), new Color(tint[1])), BG];
-  return g;
-}
-function text(stack, str, font, color, opts = {}) {
-  const t = stack.addText(str); t.font = font; t.textColor = color; t.lineLimit = opts.lines || 1; t.minimumScaleFactor = opts.scale || 0.75;
-  return t;
-}
+function build(d) {
+  const fam = config.widgetFamily || 'medium', k = d.locked ? 'lock' : (S[d.src] ? d.src : 'unk'), s = S[k];
+  const w = new ListWidget(); w.url = APP; w.refreshAfterDate = new Date(Date.now() + 10 * 60e3);
+  const since = d.since && !d.locked ? 'вже ' + dur(Date.now() - d.since) : '';
+  const stale = d.savedAt && Date.now() - d.savedAt > 30 * 60e3 ? ' · офлайн' : '';
+  /* екран блокування — системні монохромні віджети */
+  if (fam === 'accessoryInline') { txt(w, `${s.dot} ${s.t}${d.battery != null ? ' · 🔋 ' + d.battery + '%' : ''}${d.boiler && !d.locked ? ' · ♨️ ' + (d.boiler.on && (d.boiler.w || 0) > 50 ? 'гріє' : d.boiler.on ? 'увімк.' : 'вимк.') : ''}`, Font.semiboldSystemFont(13)); return w; }
+  if (fam === 'accessoryCircular') { w.addAccessoryWidgetBackground = true; const i = w.addImage(d.battery != null ? ring(d.battery, 60, 6, 15) : sym(s.ic)); i.centerAlignImage(); if (d.battery == null) i.imageSize = new Size(28, 28); return w; }
+  if (fam === 'accessoryRectangular') { w.addAccessoryWidgetBackground = true; txt(w, `${s.dot} ${s.t}`, Font.boldSystemFont(14)); txt(w, d.locked ? s.e : `🔋 ${d.battery != null ? d.battery + '%' : '—'}${since ? ' · ' + since : ''}`, Font.systemFont(13)); if (d.boiler && !d.locked) txt(w, boilerText(d, false), Font.systemFont(13)); return w; }
 
-async function build() {
-  const s = await load(), fam = config.widgetFamily || 'medium';
-  const w = new ListWidget(); w.url = APP;
-  w.refreshAfterDate = new Date(Date.now() + 5 * 60e3);
-  const durTxt = s.start ? (s.exact ? '' : 'понад ') + dur(Date.now() - s.start) : '';
-  const dtk = dtekText(s.dtek);
-  const pct = s.kind === 'on' && s.battery == null ? null : s.battery;
-
-  /* --- екран блокування --- */
-  if (fam === 'accessoryCircular') {
-    w.addAccessoryWidgetBackground = true;
-    const z = w.addStack(); z.size = new Size(60, 60); z.backgroundImage = ringImage(pct == null ? 0 : pct, Color.white(), 60, 5);
-    z.layoutVertically(); z.centerAlignContent();
-    const r1 = z.addStack(); r1.addSpacer(); const im = r1.addImage(sym(SYM[s.kind])); im.imageSize = new Size(16, 16); im.tintColor = Color.white(); r1.addSpacer();
-    const r2 = z.addStack(); r2.addSpacer(); text(r2, pct != null ? pct + '%' : (s.kind === 'on' ? 'є' : '—'), Font.boldRoundedSystemFont(13), Color.white()); r2.addSpacer();
+  const g = new LinearGradient(); g.colors = s.g.map(x => new Color(x)); g.locations = [0, 1]; g.startPoint = new Point(0, 0); g.endPoint = new Point(1, 1); w.backgroundGradient = g;
+  const top = st => { const t = st.addStack(); t.centerAlignContent(); const im = t.addImage(sym(s.ic)); im.imageSize = new Size(13, 13); im.tintColor = SOFT; t.addSpacer(5); txt(t, 'КВАРТИРА' + stale.toUpperCase(), Font.boldSystemFont(11), SOFT); return t; };
+  if (fam === 'small') {
+    w.setPadding(14, 14, 14, 14);
+    const r = w.addStack(); r.topAlignContent(); const l = r.addStack(); l.layoutVertically(); l.addSpacer(4); top(l); r.addSpacer(); r.addImage(ring(d.battery, 44, 5, 12)).imageSize = new Size(44, 44);
+    w.addSpacer(2); txt(w, s.t, Font.heavySystemFont(20)); if (s.e) txt(w, s.e, Font.semiboldSystemFont(13), SOFT);
+    w.addSpacer(); if (d.boiler && !d.locked) chip(w, boilerText(d, true), 12); else if (since) txt(w, since, Font.systemFont(12), SOFT);
     return w;
   }
-  if (fam === 'accessoryInline') { w.addText(`${T[s.kind]}${durTxt ? ' · ' + durTxt : ''}`); return w; }
-  if (fam === 'accessoryRectangular') {
-    const h1 = w.addStack(); h1.centerAlignContent();
-    const im = h1.addImage(sym(SYM[s.kind])); im.imageSize = new Size(14, 14); h1.addSpacer(4);
-    text(h1, T[s.kind], Font.boldSystemFont(15), Color.white());
-    text(w, durTxt ? (s.kind === 'on' ? 'уже ' : '') + durTxt : s.place, Font.mediumSystemFont(13), Color.white());
-    text(w, s.kind !== 'on' && pct != null ? `Заряд ${pct}%${s.left ? ' · ≈ ' + s.left : ''}` : (dtk || ' '), Font.systemFont(12), Color.white());
-    return w;
-  }
-
-  /* --- головний екран --- */
-  const small = fam === 'small';
-  w.backgroundGradient = bg(s.kind);
-  w.setPadding(14, 14, 13, 14);
-
-  /* верх: значок у кольоровому колі ··· кільце заряду */
-  const top = w.addStack(); top.centerAlignContent();
-  const icb = top.addStack(); icb.size = new Size(34, 34); icb.cornerRadius = 17; icb.backgroundColor = C[s.kind]; icb.centerAlignContent();
-  const ic = icb.addImage(sym(SYM[s.kind])); ic.imageSize = new Size(19, 19); ic.tintColor = Color.white();
-  top.addSpacer();
-  if (pct != null) {
-    const rg = top.addStack(); rg.size = new Size(40, 40); rg.backgroundImage = ringImage(pct, lvl(pct), 40, 4.5); rg.centerAlignContent();
-    text(rg, String(pct), Font.boldRoundedSystemFont(13), INK);
-  }
-
-  w.addSpacer();
-  /* головне: стан і скільки триває */
-  text(w, T[s.kind], Font.semiboldSystemFont(small ? 15 : 16), INK);
-  if (durTxt) text(w, durTxt, Font.boldRoundedSystemFont(small ? 24 : 28), C[s.kind], { scale: 0.6 });
-  else text(w, ' ', Font.systemFont(small ? 24 : 28), INK);
-
-  if (small) {
-    w.addSpacer(2);
-    text(w, s.stale ? '⚠︎ Немає звʼязку' : (dtk ? dtk.replace(' за графіком', '') : s.place), Font.systemFont(11), MUTED, { lines: 2 });
-    return w;
-  }
-
-  /* середній: рядок деталей і смуга дня */
-  const det = w.addStack(); det.centerAlignContent();
-  const parts = [];
-  if (s.start) parts.push('з ' + hm(s.start));
-  if (s.kind === 'battery' || s.kind === 'off') { if (s.left) parts.push('батарей ≈ ' + s.left); }
-  else if (s.kind === 'on' && s.full && pct != null && pct < 100) parts.push('до повного ≈ ' + s.full);
-  if (s.lift != null) parts.push('ліфт ' + s.lift + '%');
-  text(det, parts.join(' · ') || s.place, Font.systemFont(12), MUTED);
-  w.addSpacer(8);
-  if (s.seg && s.seg.length) { const im = w.addImage(timelineImage(s.seg, 296, 7)); im.imageSize = new Size(296, 7); w.addSpacer(5); }
-  const ft = w.addStack(); ft.centerAlignContent();
-  text(ft, s.stale ? '⚠︎ Немає звʼязку · ' + hm(s.at) : dtk || ' ', Font.mediumSystemFont(11), s.stale ? C.off : MUTED);
-  ft.addSpacer();
-  text(ft, s.place, Font.systemFont(11), MUTED);
+  /* середній (і великий — так само) */
+  w.setPadding(16, 16, 16, 16);
+  const row = w.addStack(), left = row.addStack(); left.layoutVertically();
+  top(left); left.addSpacer(4);
+  txt(left, s.t, Font.heavySystemFont(26)); if (s.e) txt(left, s.e, Font.semiboldSystemFont(15), SOFT);
+  if (since) { left.addSpacer(2); txt(left, since + (d.w != null && d.src !== 'none' ? ' · бере ' + kw(d.w) : ''), Font.systemFont(12), SOFT); }
+  left.addSpacer(); if (d.boiler && !d.locked) chip(left, boilerText(d, false), 12.5);
+  row.addSpacer(12);
+  const right = row.addStack(); right.layoutVertically(); right.centerAlignContent(); right.addSpacer();
+  const ri = right.addImage(ring(d.battery, 96, 9, 26)); ri.imageSize = new Size(96, 96); right.addSpacer(4);
+  const cap = right.addStack(); cap.addSpacer(); txt(cap, d.battery != null ? 'акумулятор' : 'заряд — згодом', Font.semiboldSystemFont(11), SOFT); cap.addSpacer();
+  right.addSpacer();
   return w;
 }
 
-const widget = await build();
-if (config.runsInWidget) Script.setWidget(widget);
-else if (config.runsInAccessoryWidget) Script.setWidget(widget);
-else await widget.presentMedium();
+async function main() {
+  let key = Keychain.contains(KEY) ? Keychain.get(KEY) : null;
+  if (config.runsInApp) {
+    if (key) { const a = new Alert(); a.title = 'Тю і де світло?'; a.addAction('Показати віджет'); a.addAction('Змінити ключ'); a.addCancelAction('Скасувати'); const i = await a.present(); if (i === -1) return; if (i === 1) key = await askKey(); }
+    else key = await askKey();
+  }
+  let data;
+  if (!key) data = { locked: true };
+  else { try { data = await load(key); } catch (e) { data = fm.fileExists(CACHE) ? JSON.parse(fm.readString(CACHE)) : { src: 'unk' }; } }
+  const widget = build(data);
+  if (config.runsInWidget) Script.setWidget(widget); else await widget.presentMedium();
+}
+await main();
 Script.complete();
