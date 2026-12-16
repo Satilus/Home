@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<script src="shared.js?v=65"></script>
+<script src="shared.js?v=66"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -293,14 +293,14 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=65">
+<link rel="stylesheet" href="glass.css?v=66">
 <style>
 /* акцент — системний синій: червоний у застосунку означає «немає живлення», тож кнопки й вибір не мають бути червоними (Apple HIG) */
 :root,:root[data-theme]{--tint:#007AFF}
 @media (prefers-color-scheme:dark){:root,:root[data-theme]{--tint:#0A84FF}}
 html.svone .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
 </style>
-<script src="motion.js?v=65" defer></script>
+<script src="motion.js?v=66" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -317,8 +317,8 @@ html.svone .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))!importa
   <button data-tab="home" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>Дім</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=65"></script>
-<script src="svitlo-home.js?v=65"></script>
-<script src="svitlo.js?v=65"></script>
+<script src="svitlo-core.js?v=66"></script>
+<script src="svitlo-home.js?v=66"></script>
+<script src="svitlo.js?v=66"></script>
 </body>
 </html>

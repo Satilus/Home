@@ -135,6 +135,7 @@ await (async () => {
   const d = tuyaShape({ id: 'secret-id', local_key: 'k', ip: '1.2.3.4', name: 'Батарея спальня', category: 'wk', online: true, status: [{ code: 'temp_set', value: 220 }, { code: 'switch', value: true }, { code: 'cur_power', value: 14642 }] }, sc);
   assert.equal(d.v.temp_set, 22); assert.equal(d.u.temp_set, '℃'); assert.equal(d.v.switch, true); assert.equal(d.v.cur_power, 1464.2);
   assert.ok(!('id' in d) && !('local_key' in d) && !('ip' in d), 'id, ключ та IP назовні не віддаються');
+  { const sb = scaleOf({ status: [{ code: 'fault', type: 'Bitmap', values: '{"label":["low_battery","e2"],"maxlen":2}' }] }); assert.deepEqual(tuyaShape({ status: [{ code: 'fault', value: 1 }] }, sb).v.fault_labels, ['low_battery']); }
   n++; console.log('✓ Tuya: множники з опису пристрою, без id/ключів у відповіді');
 }
 

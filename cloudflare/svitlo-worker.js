@@ -345,9 +345,9 @@ async function tuyaToken(env) {
 export function scaleOf(spec) {
   const out = {};
   for (const x of (spec && spec.status) || []) {
-    if (x.type !== 'Integer') continue;
     let v = x.values; try { if (typeof v === 'string') v = JSON.parse(v); } catch (e) { v = {}; }
-    out[x.code] = [Number(v && v.scale) || 0, String((v && v.unit) || '')];
+    if (x.type === 'Integer') out[x.code] = [Number(v && v.scale) || 0, String((v && v.unit) || '')];
+    else if (x.type === 'Bitmap' && v && Array.isArray(v.label)) out[x.code] = ['bits', v.label.map(String)];
   }
   return out;
 }
@@ -356,6 +356,7 @@ export function tuyaShape(d, sc) {
   for (const x of d.status || []) {
     const c = String(x.code); let val = x.value;
     const q = sc && sc[c];
+    if (q && q[0] === 'bits' && typeof val === 'number') { const L = q[1].filter((_, i) => val & (1 << i)); v[c] = val; if (L.length) v[c + '_labels'] = L; continue; }
     if (q && typeof val === 'number') { val = q[0] ? Math.round(val / 10 ** q[0] * 1000) / 1000 : val; if (q[1]) u[c] = q[1]; }
     v[c] = val;
   }
@@ -363,14 +364,14 @@ export function tuyaShape(d, sc) {
 }
 async function tuyaDevices(env, ctx, cors) {
   if (!env.TUYA_ID || !env.TUYA_SECRET) return json({ success: false, configured: false }, 200, cors);
-  const key = new Request('https://cache.local/tuya2'), cache = caches.default;
+  const key = new Request('https://cache.local/tuya3'), cache = caches.default;
   const hit = await cache.match(key);
   if (hit) return new Response(hit.body, { headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
   try {
     const tok = await tuyaToken(env);
     const r = await tuyaReq(env, '/v1.0/iot-01/associated-users/devices?size=50', tok);
     const list = ((r && (r.devices || r.list)) || []).slice(0, 30);
-    const specs = (env.SV && await env.SV.get('tuyaSpec', { type: 'json' }).catch(() => null)) || {};
+    const specs = (env.SV && await env.SV.get('tuyaSpec2', { type: 'json' }).catch(() => null)) || {};
     let added = false;
     const out = [];
     for (const d of list) {
@@ -378,7 +379,7 @@ async function tuyaDevices(env, ctx, cors) {
       if (!specs[d.id]) { const sp = await tuyaReq(env, '/v1.0/devices/' + encodeURIComponent(d.id) + '/specifications', tok).catch(() => null); if (sp) { specs[d.id] = scaleOf(sp); added = true; } }
       out.push(tuyaShape(d, specs[d.id]));
     }
-    if (added && env.SV) ctx.waitUntil(env.SV.put('tuyaSpec', JSON.stringify(specs)).catch(() => {}));
+    if (added && env.SV) ctx.waitUntil(env.SV.put('tuyaSpec2', JSON.stringify(specs)).catch(() => {}));
     const body = JSON.stringify({ success: true, configured: true, at: Date.now(), devices: out });
     ctx.waitUntil(cache.put(key, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=60' } })));
     return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
