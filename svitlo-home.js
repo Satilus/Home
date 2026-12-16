@@ -108,7 +108,9 @@
   /* ---------- справжні дані Tuya ---------- */
   const isNum = x => typeof x === 'number' && isFinite(x);
   const tC = x => isNum(x) ? (Math.abs(x) > 60 ? x / 10 : x) : null;                     // запасний множник, якщо опису немає
-  const volts = (d, c = 'cur_voltage') => { let x = d.v[c]; if (!isNum(x)) return null; if (!d.u[c]) while (x > 400) x /= 10; return x; };
+  const volts = (d, c = 'cur_voltage') => { let x = d.v[c];
+    if (!isNum(x)) { if (c === 'cur_voltage' && typeof d.v.phase_a === 'string') { try { const b = atob(d.v.phase_a); if (b.length >= 2) return ((b.charCodeAt(0) << 8) | b.charCodeAt(1)) / 10; } catch (e) {} } return null; }   // лічильник zndb: raw phase_a
+    if (!d.u[c]) while (x > 400) x /= 10; return x; };
   const amps = d => { const x = d.v.cur_current; if (!isNum(x)) return null; return d.u.cur_current === 'A' ? x : x / 1000; };
   const watts = d => isNum(d.v.cur_power) ? d.v.cur_power : null;
   const W = x => x == null ? '—' : x >= 1000 ? nf(x / 1000, 2) + ' кВт' : Math.round(x) + ' Вт';
@@ -117,7 +119,7 @@
   function parse(dev) {
     const n = dev.name.trim(), low = n.toLowerCase();
     let type = 'other';
-    if (/^(реле\s+)?мереж/.test(low)) type = 'net';
+    if (/мереж/.test(low) && !/квартир/.test(low)) type = 'net';
     else if (/квартир/.test(low) && (dev.cat === 'cz' || dev.cat === 'dlq' || 'cur_voltage' in dev.v)) type = 'apt';
     else if (/^бойлер/.test(low)) type = 'boiler';
     else if (/^підлог/.test(low)) type = 'floor';
@@ -143,7 +145,8 @@
     /* квартира: живлення й споживання */
     if (apt) {
       const v = volts(apt), on = apt.online && v != null && v > 100 && apt.v.switch_1 !== false;
-      const city = net && net.online ? (volts(net) || 0) > 100 : kind === 'on' ? true : kind === 'unk' ? null : false;
+      const nv = net && net.online ? volts(net) : undefined;
+      const city = nv !== undefined ? (nv == null ? null : nv > 100) : kind === 'on' ? true : kind === 'unk' ? null : false;
       const st = !apt.online ? ['unk', 'Немає зв\'язку з реле'] : !on ? ['off', 'Світла немає'] : city === false ? ['inv', 'Світло є', 'від інвертора'] : ['on', 'Світло є', city ? 'від мережі' : ''];
       const p = watts(apt);
       const col = { on: 'var(--on)', inv: 'var(--bat)', off: 'var(--off)', unk: 'var(--unk)' }[st[0]];

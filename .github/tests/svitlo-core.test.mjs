@@ -150,6 +150,13 @@ await (async () => {
   assert.equal(homeSrc([apt(true)]), 'on', 'без реле «Мережа» — просто «світло є»');
   assert.equal(homeSrc([apt(true), net(false)]), 'inv');
   assert.equal(homeSrc([apt(false), net(false)]), 'none');
+  /* лічильник «Мережа» (zndb): напруга в raw phase_a (base64, байти 0–1 = В × 10); назва може бути «Лічильник Мережа» */
+  const ph = volt => Buffer.from([volt * 10 >> 8, volt * 10 & 255, 0, 0, 0, 0, 0, 0]).toString('base64');
+  const meter = (v, name = 'Лічильник Мережа') => ({ name, cat: 'zndb', online: true, v: { phase_a: ph(v) }, u: {} });
+  assert.equal(homeSrc([apt(true), meter(230)]), 'grid', 'лічильник з напругою — мережа');
+  assert.equal(homeSrc([apt(true), meter(0)]), 'inv', 'лічильник без напруги — інвертор');
+  assert.equal(homeSrc([apt(true), meter(231, 'Мережа')]), 'grid');
+  assert.equal(homeSrc([apt(true), { name: 'Мережа', cat: 'zndb', online: true, v: { forward_energy_total: 5 }, u: {} }]), 'on', 'напруга невідома — не вгадувати інвертор');
   const T0 = Date.parse('2026-12-16T10:00:00+02:00');
   let r = await homeTick(env, T0, [apt(true), net(true), boil(0)]);
   assert.equal(r.src, 'grid'); assert.equal(r.msgs.length, 0, 'перший запуск — без пуша');

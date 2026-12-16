@@ -415,14 +415,21 @@ async function tuyaDevices(env, ctx, cors) {
 /* ---------- квартира: тип пристрою за назвою ---------- */
 export function kindOf(d) {
   const n = String(d.name || '').toLowerCase();
-  if (/^(реле\s+)?мереж/.test(n)) return 'net';
+  if (/мереж/.test(n) && !/квартир/.test(n)) return 'net';   // «Мережа», «Реле мережа», «Лічильник Мережа»…
   if (/квартир/.test(n) && (d.cat === 'cz' || d.cat === 'dlq' || 'cur_voltage' in (d.v || {}))) return 'apt';
   if (/^бойлер/.test(n)) return 'boiler';
   if (/^підлог/.test(n)) return 'floor';
   if (/^батаре|^радіатор|^термоголов/.test(n)) return 'trv';
   return 'other';
 }
-const voltOf = d => { let x = d && d.v && d.v.cur_voltage; if (typeof x !== 'number') return null; if (!(d.u && d.u.cur_voltage)) while (x > 400) x /= 10; return x; };
+/* напруга: cur_voltage (реле, автомати) або raw phase_a лічильника (zndb: base64, байти 0–1 — напруга × 10) */
+export const voltOf = d => {
+  const v = d && d.v || {};
+  let x = v.cur_voltage;
+  if (typeof x === 'number') { if (!(d.u && d.u.cur_voltage)) while (x > 400) x /= 10; return x; }
+  if (typeof v.phase_a === 'string') { try { const b = atob(v.phase_a); if (b.length >= 2) return ((b.charCodeAt(0) << 8) | b.charCodeAt(1)) / 10; } catch (e) {} }
+  return null;
+};
 /* джерело живлення квартири лише за реальними реле: grid — мережа, inv — інвертор, on — світло є (реле «Мережа» ще немає), none — світла немає, unk — реле не на зв'язку */
 export function homeSrc(devs) {
   const apt = devs.find(d => kindOf(d) === 'apt'), net = devs.find(d => kindOf(d) === 'net');
@@ -431,7 +438,9 @@ export function homeSrc(devs) {
   const on = (voltOf(apt) || 0) > 100 && apt.v.switch_1 !== false;
   if (!on) return 'none';
   if (!net || !net.online) return 'on';
-  return (voltOf(net) || 0) > 100 ? 'grid' : 'inv';
+  const nv = voltOf(net);
+  if (nv == null) return 'on';   // лічильник на зв'язку, але напруги не віддає — не вгадувати (економ-режим не спрацює помилково)
+  return nv > 100 ? 'grid' : 'inv';
 }
 
 /* ---------- керування (лише з ключем CTRL_KEY із секретів Cloudflare) ---------- */
