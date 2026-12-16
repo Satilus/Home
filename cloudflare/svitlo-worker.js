@@ -253,7 +253,7 @@ async function testPush(req, env, cors) {
   if (!sub) return json({ success: false, error: 'пристрій не підписаний' }, 404, cors);
   if (sub.testAt && Date.now() - sub.testAt < 20e3) return json({ success: false, error: 'зачекай кілька секунд' }, 429, cors);
   sub.testAt = Date.now(); await env.SV.put('push', JSON.stringify(P));
-  const code = await sendPush(sub, { title: '🟢 Тест: світло є — від мережі', body: 'Так виглядатимуть сповіщення «Тю і де світло?»\n♨️ Бойлер: гріє воду, 1,9 кВт', tag: 'svitlo-test', url: 'svitlo.html', icon: 'icons/svitlo-192.png' }, await vapidKeys(env));
+  const code = await sendPush(sub, { title: '☀️ Тю, світло є! (тест)', body: 'Мережа повернулась після 2 год 15 хв. Бойлер уже гріє водичку 🛁', tag: 'svitlo-test', url: 'svitlo.html', icon: 'icons/svitlo-192.png' }, await vapidKeys(env));
   if (code === 404 || code === 410) { P.subs = P.subs.filter(x => x.endpoint !== ep); await env.SV.put('push', JSON.stringify(P)); }
   return json({ success: code >= 200 && code < 300, status: code }, 200, cors);
 }
@@ -492,17 +492,17 @@ async function homeCfg(req, env, cors) {
 }
 
 /* ---------- перевірка квартири (з Cron раз на 3 хв; запис у KV лише при зміні стану): пуші про світло в квартирі, економ-режим, стан пристроїв ---------- */
-const W = x => x == null ? '' : x >= 1000 ? (Math.round(x / 100) / 10) + ' кВт' : Math.round(x) + ' Вт';
-/* рядок про бойлер для пуша про світло */
+const W = x => x == null ? '' : x >= 1000 ? String(Math.round(x / 100) / 10).replace('.', ',') + ' кВт' : Math.round(x) + ' Вт';
+/* речення про бойлер для пуша про світло (стиль «Тю») */
 export function boilerLine(b, src, offd = [], back = []) {
   if (!b) return '';
-  if (offd.includes(b.name)) return 'вимкнено, щоб зберегти батарею';
-  if (back.includes(b.name)) return 'увімкнено назад';
-  if (src === 'none') return 'без живлення';
-  if (!b.online) return 'не на зв\'язку';
-  if (!b.v.switch_1) return 'вимкнений';
+  if (offd.includes(b.name)) return 'Бойлер відпочиває 😴';
+  if (back.includes(b.name)) return 'Бойлер знову гріє водичку 🛁';
+  if (src === 'none') return 'Бойлер чекає на світло 💤';
+  if (!b.online) return 'Бойлер не на зв\'язку 📡';
+  if (!b.v.switch_1) return 'Бойлер вимкнений';
   const p = b.v.cur_power || 0;
-  return p > 50 ? (src === 'inv' ? 'гріє від інвертора, ' : 'гріє воду, ') + W(p) : 'увімкнений, вода вже нагріта';
+  return p > 50 ? (src === 'inv' ? 'Бойлер гріє від інвертора (' + W(p) + ') — батарея сяде швидше ⚠️' : 'Бойлер уже гріє водичку 🛁') : 'Водичка в бойлері вже гаряча 🛁';
 }
 export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd) {
   if (!devsIn && (!env.TUYA_ID || !env.TUYA_SECRET)) return null;
@@ -525,27 +525,29 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd) {
         try { await cmd(env, d, k === 'boiler' ? 'switch_1' : 'switch', true); back.push(n); } catch (e) {} }
       H.ecoOff = [];
     }
-    /* пуш «Світлофор»: 🟢 є / 🟡 інвертор / 🔴 немає + рядок про бойлер (і що ще вимкнув чи ввімкнув економ-режим) */
+    /* пуш у стилі «Тю» (обрано 16.12.2026): ☀️ є / 🕯️ інвертор / 🌙 зовсім темно + речення про бойлер і що ще вимкнув чи ввімкнув економ-режим */
     if (was) {
-      const head = src === 'grid' ? ['🟢 Світло є — від мережі', (was === 'inv' ? 'Мережі не було ' : 'Не було ') + gone]
-        : src === 'inv' ? ['🟡 Світла немає — працює інвертор', 'Квартира бере ' + (W(apt && apt.v.cur_power) || '—')]
-        : src === 'none' ? ['🔴 Світла немає зовсім', 'Ні мережі, ні інвертора']
-        : was === 'none' ? ['🟢 Світло є', 'Не було ' + gone] : null;
+      const pw = W(apt && apt.v.cur_power);
+      const head = src === 'grid' ? ['☀️ Тю, світло є!', (was === 'inv' ? 'Мережа повернулась' : 'Світло повернулось') + (gone ? ' після ' + gone : '') + '.']
+        : src === 'inv' ? ['🕯️ Тю, світло зникло', 'Тримаємось на інверторі' + (pw ? ', квартира бере ' + pw : '') + '.']
+        : src === 'none' ? ['🌙 Тю, зовсім темно', 'Інвертор теж мовчить.']
+        : was === 'none' ? ['☀️ Тю, світло є!', 'Світло повернулось' + (gone ? ' після ' + gone : '') + '.'] : null;
       if (head) {
         const lines = [head[1]], bl = boilerLine(boil, src, offd, back);
-        if (bl) lines.push('♨️ Бойлер: ' + bl);
+        if (bl) lines.push(bl);
         const other = n => !boil || n !== boil.name;
-        if (offd.filter(other).length) lines.push('🌿 Також вимкнено: ' + offd.filter(other).join(', '));
-        if (back.filter(other).length) lines.push('🌿 Увімкнено назад: ' + back.filter(other).join(', '));
-        msgs.push({ title: head[0], body: lines.join('\n'), tag: 'home-src' });
-        if (src === 'inv' && bl && /гріє/.test(bl)) H.boilWarn = true;   // уже сказали в цьому ж пуші
+        const o = offd.filter(other), bk = back.filter(other);
+        if (o.length) lines.push(o.join(', ') + (o.length > 1 ? ' теж відпочивають 😴' : ' теж відпочиває 😴'));
+        if (bk.length) lines.push(bk.join(', ') + (bk.length > 1 ? ' знову працюють' : ' знову працює'));
+        msgs.push({ title: head[0], body: lines.join(' '), tag: 'home-src' });
+        if (src === 'inv' && bl && /гріє від інвертора/.test(bl)) H.boilWarn = true;   // уже сказали в цьому ж пуші
       }
     }
     H.src = src; H.srcAt = now;
   }
   /* бойлер почав гріти від інвертора пізніше (без економ-режиму) — нагадати один раз */
   const heating = src === 'inv' && boil && boil.online && boil.v.switch_1 && (boil.v.cur_power || 0) > 50;
-  if (heating && !H.eco && !H.boilWarn) { msgs.push({ title: '🟡 Бойлер гріє від інвертора', body: 'Бере ' + W(boil.v.cur_power) + ' — батарея сідатиме швидше', tag: 'home-boil' }); H.boilWarn = true; }
+  if (heating && !H.eco && !H.boilWarn) { msgs.push({ title: '♨️ Тю, бойлер гріє від інвертора', body: 'Бере ' + W(boil.v.cur_power) + ' — батарея сяде швидше ⚠️', tag: 'home-boil' }); H.boilWarn = true; }
   if (!heating && H.boilWarn) H.boilWarn = false;
   /* пристрої не на зв'язку понад 10 хв, батарейки ≤ 20 % */
   for (const d of devs) {
