@@ -238,11 +238,11 @@ function render() {
 
   let h = '', recent = [];
   if (tab === 'now') h = `<div class="mon">
-    <div class="box now" data-g="${s.group}" style="--c:${g.c}">
-      ${indicator(k, s)}
+    <div class="box now stc" data-g="${s.group}" style="--c:${g.c}">
+      <div class="st-top"><i></i>Секція</div>
       <h2>${g.t}</h2>
-      <div class="st">${run ? `<b id="dur">${(run.exact ? '' : 'понад ') + dur(Date.now() - run.t)}</b> · ${run.exact ? 'з' : 'щонайменше з'} ${when(run.t)}` : ''}</div>
-      ${k === 'battery' ? '<div class="st2">Секція працює від батарей</div>' : ''}
+      <div class="st">${run ? `<b id="dur">${(run.exact ? '' : 'понад ') + dur(Date.now() - run.t)}</b> · ${run.exact ? 'з' : 'щонайменше з'} ${when(run.t)}` : ''}${k === 'battery' ? ' · працює від батарей' : ''}</div>
+      ${indicator(k, s)}
     </div>
     ${bars ? `<div class="ilist">${bars}</div>` : ''}
     <button class="tbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити</button>
@@ -351,37 +351,29 @@ function renderDtek() {
   const td = sc.today, iv = dtekIntervals(), cur = iv.outs.find(o => o.s <= now && now < o.e), next = iv.outs.find(o => o.s > now);
   const at = t => (dayStart(t) !== dayStart(now) ? 'завтра о ' : 'о ') + hm(t);
   let head;
-  if (iv.emergency) head = `<div class="dtimer warn"><div class="dt-l">Екстрені відключення</div><div class="dt-s">Графік зараз не діє — світло можуть вимикати поза ним</div></div>`;
-  else if (cur) head = `<div class="dtimer on" data-to="${cur.e}"><div class="dt-l">До увімкнення за графіком</div><div class="dt-v" id="dtv">${clock(cur.e - now)}</div><div class="dt-s">${at(cur.e)}</div></div>`;
-  else if (next) head = `<div class="dtimer${next.s - now < 3600e3 ? ' soon' : ''}" data-to="${next.s}"><div class="dt-l">До відключення за графіком</div><div class="dt-v" id="dtv">${clock(next.s - now)}</div><div class="dt-s">${at(next.s)} · до ${hm(next.e)}</div></div>`;
+  if (iv.emergency) head = `<div class="box dtimer warn"><div class="dt-l">Екстрені відключення</div><div class="dt-s">Графік зараз не діє — світло можуть вимикати поза ним</div></div>`;
+  else if (cur) head = `<div class="box dtimer on" data-to="${cur.e}"><div class="dt-l">До увімкнення за графіком</div><div class="dt-v" id="dtv">${clock(cur.e - now)}</div><div class="dt-s">${at(cur.e)}</div></div>`;
+  else if (next) head = `<div class="box dtimer${next.s - now < 3600e3 ? ' soon' : ''}" data-to="${next.s}"><div class="dt-l">До відключення за графіком</div><div class="dt-v" id="dtv">${clock(next.s - now)}</div><div class="dt-s">${at(next.s)} – ${hm(next.e)}</div></div>`;
   else {
     const hadToday = outs.some(o => dayStart(o.s) === dayStart(now));
-    head = `<div class="dtimer ok"><div class="dt-l">${hadToday ? 'До кінця дня відключень за графіком немає' : 'Відключень за графіком не заплановано'}</div><div class="dt-s">${sc.tomorrow && sc.tomorrow.status === 'WaitingForSchedule' ? 'Графік на завтра ще не опубліковано' : td ? esc(DST[td.status] || '') : ''}</div></div>`;
+    head = `<div class="box dtimer ok"><div class="dt-l">${hadToday ? 'До кінця дня відключень за графіком немає' : 'Відключень за графіком не заплановано'}</div><div class="dt-s">${sc.tomorrow && sc.tomorrow.status === 'WaitingForSchedule' ? 'Графік на завтра ще не опубліковано' : td ? esc(DST[td.status] || '') : ''}</div></div>`;
   }
-  let h = `<div class="box"><div class="dhead"><div class="qbadge">${esc(d.group)}<small>ЧЕРГА</small></div><div><b>${esc(d.address || '')}</b><div class="sub muted" style="font-size:12px">${esc(d.source || 'YASNO / ДТЕК')}</div></div></div>${head}</div>`;
-  /* погодинна таблиця на вибрану добу (як у ДТЕК): дві колонки 00–12 і 12–24, половинки годин */
-  if (days.length) {
-    if (!days.some(x => x.k === dday)) dday = days[0].k;
-    h += `<div class="seg dtabs" role="tablist" aria-label="День">${days.map(x => { const d0 = dayStartOf(x.day); return `<button data-dday="${x.k}" aria-pressed="${x.k === dday}">${x.k === 'today' ? 'на сьогодні' : 'на завтра'}${d0 != null ? ' · ' + new Date(d0).getDate() + '.' + pad(new Date(d0).getMonth() + 1) : ''}</button>`; }).join('')}</div>`;
-    const x = days.find(y => y.k === dday), d0 = dayStartOf(x.day), sl = (x.day.slots || []).filter(z => z.type === 'Definite');
-    h += `<div class="box"><div class="sub muted" style="font-size:13px;margin-bottom:10px">${esc(DST[x.day.status] || x.day.status || '')}</div>`;
-    if (sl.length || x.day.status !== 'WaitingForSchedule') {
-      const cov = (a0, a1) => sl.some(z => z.start < a1 && z.end > a0);
-      const nowMin = x.k === 'today' && d0 != null ? Math.floor((now - d0) / 60e3) : -1;
-      const cell = hr => {
-        const f = cov(hr * 60, hr * 60 + 30), l = cov(hr * 60 + 30, hr * 60 + 60);
-        const st = f && l ? 'full' : f ? 'first' : l ? 'second' : '';
-        const cur = nowMin >= hr * 60 && nowMin < hr * 60 + 60;
-        const lbl = `${pad(hr)}–${pad(hr + 1)}`;
-        return `<div class="hr${cur ? ' cur' : ''}" role="row" aria-label="${lbl}: ${st === 'full' ? 'відключення' : st === 'first' ? 'відключення першу половину години' : st === 'second' ? 'відключення другу половину години' : 'світло є'}"><span class="ht">${lbl}</span><span class="hc ${st}">${st ? svg('<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/><path d="M3 3l18 18"/>') : ''}</span></div>`;
-      };
-      h += `<div class="hgrid"><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i)).join('')}</div><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i + 12)).join('')}</div></div>`;
-      h += `<div class="legend"><span style="--c:var(--off)">відключення</span><span style="--c:var(--fill)">світло є</span><span class="lhalf">половина години</span></div>`;
-      if (sl.length) {
-        h += `<div class="slots">${sl.map(z => { const a1 = d0 + z.start * 60e3, b1 = d0 + z.end * 60e3; return `<span class="slot${b1 <= now ? ' past' : a1 <= now && now < b1 ? ' cur' : ''}">${mm(z.start)}–${mm(z.end)}</span>`; }).join('')}</div>`;
-        h += `<div class="sub muted" style="font-size:12px;margin-top:10px">Без світла за графіком: ${hrs(sl.reduce((t, z) => t + z.end - z.start, 0) * 60e3)} год</div>`;
-      } else h += '<div class="sub" style="color:var(--on);font-weight:600;margin-top:10px">Відключень не заплановано</div>';
-    } else h += '<div class="muted">ДТЕК ще не опублікував графік на цей день. Зазвичай він з\'являється ввечері.</div>';
+  $('#place').textContent = `Черга ${d.group || '—'}${d.address ? ' · ' + d.address.replace(/^просп\.\s*/i, '') : ''}`;
+  let h = head;
+  /* кожна доба — смуга з 48 півгодин: червоні — відключення за графіком, синя риска — зараз */
+  for (const x of days) {
+    const d0 = dayStartOf(x.day), sl = (x.day.slots || []).filter(z => z.type === 'Definite');
+    h += `<h2 class="sec">${x.label}${d0 != null ? ' · ' + new Date(d0).getDate() + '.' + pad(new Date(d0).getMonth() + 1) : ''}</h2><div class="box">`;
+    if (!sl.length && x.day.status === 'WaitingForSchedule') { h += '<div class="dstat" style="margin:0">ДТЕК ще не опублікував графік на цей день. Зазвичай він з\'являється ввечері.</div></div>'; continue; }
+    if (x.day.status && x.day.status !== 'ScheduleApplies') h += `<div class="dstat">${esc(DST[x.day.status] || x.day.status)}</div>`;
+    const nowMin = x.k === 'today' && d0 != null ? (now - d0) / 60e3 : -1;
+    const cells = Array.from({ length: 48 }, (_, i) => { const a = i * 30, o = sl.some(z => z.start < a + 30 && z.end > a); return `<i class="${o ? 'o' : ''}${nowMin >= a + 30 ? ' past' : ''}"></i>`; }).join('');
+    h += `<div class="strip" role="img" aria-label="${esc(sl.length ? 'Відключення: ' + sl.map(z => mm(z.start) + '–' + mm(z.end)).join(', ') : 'Відключень не заплановано')}">${cells}${nowMin >= 0 && nowMin < 1440 ? `<span class="now" style="left:calc(${nowMin / 1440 * 100}% - 1px)"></span>` : ''}</div>
+      <div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>`;
+    if (sl.length) {
+      h += `<div class="slots">${sl.map(z => { const a1 = d0 + z.start * 60e3, b1 = d0 + z.end * 60e3; return `<span class="slot${b1 <= now ? ' past' : a1 <= now && now < b1 ? ' cur' : ''}">${mm(z.start)}–${mm(z.end)}</span>`; }).join('')}</div>`;
+      h += `<div class="sub muted" style="font-size:13px;margin-top:10px">Без світла за графіком: ${hrs(sl.reduce((t, z) => t + z.end - z.start, 0) * 60e3)} год</div>`;
+    } else h += '<div class="sub" style="color:var(--on);font-weight:600;margin-top:10px">Відключень не заплановано</div>';
     h += '</div>';
   }
   if (!days.length) h += '<div class="box muted">Графік на найближчі дні ще не опубліковано.</div>';

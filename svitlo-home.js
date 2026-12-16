@@ -91,14 +91,13 @@
   };
   function ind(k, pct, aria) {
     if (pct != null) pct = Math.max(0, Math.min(100, Math.round(pct)));
-    const lvl = k === 'on' ? 100 : k === 'battery' && pct != null ? pct : 0;
-    const shape = k === 'battery' || k === 'off' || k === 'inv' ? 'bat' : 'flat';
-    const icon = k === 'on' ? IG.plug : k === 'battery' || k === 'inv' ? IG.bolt : IG[k];
-    const txt = k === 'on' ? 'Мережа' : k === 'battery' ? (pct == null ? 'Від батарей' : pct + '%') : k === 'inv' ? 'Інвертор' : k === 'off' ? 'Немає живлення' : 'Немає даних';
-    const lab = st => `<div class="ind-lab"${st ? ` style="${st}"` : ''}>${icon}<span>${txt}</span></div>`;
-    const inFill = lvl >= 35;   // напис цілком у широкій заливці, інакше — на порожній частині, щоб не різався краєм
-    return `<div class="ind k-${k}${k === 'battery' && pct != null && pct < 20 ? ' low' : ''} s-${shape}" role="img" aria-label="${esc((aria || txt) + (pct != null ? ', заряд ' + pct + '%' : ''))}">
-      <div class="ind-body">${lvl ? `<div class="ind-fill" style="width:${lvl}%">${inFill ? lab() : ''}</div>` : ''}${inFill ? '' : lab(lvl ? `left:${lvl}%;width:${100 - lvl}%` : '')}</div><div class="ind-nub"></div>
+    const bat = k === 'battery' || k === 'off' || k === 'inv';
+    const lab = (ic, t) => `<div class="ind-lab">${ic}<span>${t}</span></div>`;
+    const inner = k === 'on' ? lab(IG.plug, 'Мережа')
+      : k === 'battery' ? (pct == null ? lab(IG.bolt, 'Від батарей') : `<div class="ind-fill" style="width:max(0px,calc(${pct}% - 8px))"></div>`)
+      : k === 'inv' ? lab(IG.bolt, 'Інвертор') : k === 'off' ? lab(IG.off, 'Немає живлення') : lab(IG.unk, 'Немає даних');
+    return `<div class="ind k-${k}${k === 'battery' && pct != null && pct < 20 ? ' low' : ''} s-${bat ? 'bat' : 'flat'}" role="img" aria-label="${esc((aria || '') + (pct != null ? ', заряд ' + pct + '%' : ''))}">
+      <div class="ind-body">${inner}</div>${bat ? '<div class="ind-nub"></div>' : ''}${k === 'battery' && pct != null ? `<div class="ind-pct">${pct}%</div>` : ''}
     </div>`;
   }
 
@@ -137,12 +136,14 @@
     if (apt) {
       const v = volts(apt), on = apt.online && v != null && v > 100 && apt.v.switch_1 !== false;
       const city = net && net.online ? (volts(net) || 0) > 100 : kind === 'on' ? true : kind === 'unk' ? null : false;
-      const st = !apt.online ? ['unk', 'Немає зв\'язку з реле'] : !on ? ['off', 'Світла в квартирі немає'] : city === false ? ['inv', 'Живлення від інвертора'] : ['on', city ? 'Живлення від мережі' : 'Світло в квартирі є'];
+      const st = !apt.online ? ['unk', 'Немає зв\'язку з реле'] : !on ? ['off', 'Світла немає'] : city === false ? ['inv', 'Від інвертора'] : ['on', city ? 'Від мережі' : 'Світло є'];
       const p = watts(apt);
-      out += `<div class="box hm-apt">
-        ${ind(st[0], null, st[1])}
+      const col = { on: 'var(--on)', inv: 'var(--bat)', off: 'var(--off)', unk: 'var(--unk)' }[st[0]];
+      out += `<div class="box stc hm-apt" style="--c:${col}">
+        <div class="st-top"><i></i>Квартира</div>
         <h2>${st[1]}</h2>
-        ${apt.online && on ? `<div class="hm-use"><b>${esc(W(p))}</b> споживає квартира${v != null ? ' · ' + nf(v, 0) + ' В' : ''}</div>` : ''}
+        ${apt.online && on ? `<div class="st"><b>${esc(W(p))}</b> споживає квартира${v != null ? ' · ' + nf(v, 0) + ' В' : ''}</div>` : ''}
+        ${ind(st[0], null, st[1])}
         <div class="hm-netsrc">${net ? 'Мережа — за реле «' + esc(net.name) + '»' : 'Мережа — за станом секції в OkLand'}</div>
       </div>`;
     }
