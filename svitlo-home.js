@@ -145,7 +145,8 @@
     /* квартира: живлення й споживання */
     if (apt) {
       const v = volts(apt), on = apt.online && v != null && v > 100 && apt.v.switch_1 !== false;
-      const nv = net && net.online ? volts(net) : undefined;
+      /* лічильник «Мережа» стоїть до АВР: не на зв'язку — отже, міста немає (як у Worker homeSrc) */
+      const nv = net ? (net.online ? volts(net) : 0) : undefined;
       const city = nv !== undefined ? (nv == null ? null : nv > 100) : kind === 'on' ? true : kind === 'unk' ? null : false;
       const st = !apt.online ? ['unk', 'Немає зв\'язку з реле'] : !on ? ['off', 'Світла немає'] : city === false ? ['inv', 'Світло є', 'від інвертора'] : ['on', 'Світло є', city ? 'від мережі' : ''];
       const p = watts(apt);
@@ -155,7 +156,7 @@
         <h2>${st[1]}${st[2] ? ` <em>${st[2]}</em>` : ''}</h2>
         ${apt.online && on ? `<div class="hm-pow"><b>${esc(W(p))}</b><span>споживає квартира${v != null ? '<br>' + nf(v, 0) + ' В' : ''}</span></div>` : ''}
         ${ind(st[0], null, st[1] + (st[2] ? ' ' + st[2] : ''))}
-        <div class="hm-netsrc">${net ? 'Мережа — за реле «' + esc(net.name) + '»' : 'Мережа — за станом секції в OkLand'}</div>
+        <div class="hm-netsrc">${net ? (net.online ? 'Джерело визначає лічильник «' + esc(net.name) + '»' : 'Лічильник «' + esc(net.name) + '» без міста не на зв\'язку') : 'Джерело — за станом секції в OkLand'}</div>
       </div>`;
     }
     out += SPLIT;   // усе нижче (бойлер, кімнати, попередження) — у самому низу вкладки
@@ -205,8 +206,14 @@
     return out;
   }
 
+  /* демо інвертора й батареї показуємо лише тоді, коли з'являться справжні дані від ESP32 (T.battery) — вигадані числа поруч зі справжніми плутають */
+  const SHOW_DEMO = false;
   function html(kind, segs, now, T) {
     const real = realHtml(T, kind);
+    if (!SHOW_DEMO && !(T && T.battery)) {
+      const [top, bottom = ''] = real.split(SPLIT);
+      return top + `<h2 class="sec">Інвертор і батарея</h2><div class="box muted hm-pw-soon">Заряд батареї, потоки енергії й комірки з'являться тут, коли до інвертора MUST підключимо ESP32.</div>` + bottom;
+    }
     const d = demo(kind, segs, now);
     const col = d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
     const mode = { charge: ['Заряджається', 'var(--on)'], grid: ['Батарея повна', 'var(--on)'], battery: ['Віддає енергію', 'var(--bat)'] }[d.mode];

@@ -207,7 +207,7 @@ function renderSettings() {
   <h2 class="sec">Синхронізація</h2><div class="box">
     <div class="opt"><div><b>Ключ синхронізації</b><small id="syncHint">${syncOn() ? 'Підключено — налаштування зберігаються в приватному GitHub Gist' : 'Не підключено. Токен GitHub (лише право gist) — той самий, що в «Тю і Шо глянемо»'}</small></div><button class="testbtn" id="syncOpen">${syncOn() ? 'Керувати' : 'Додати'}</button></div>
   </div>
-  <p class="note">Сервер перевіряє світло щохвилини й одразу надсилає пуш.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
+  <p class="note">Сервер перевіряє квартиру раз на 3 хв; пуш приходить, коли зміну підтверджено двома замірами (≈ 3–6 хв).<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
   $('#app').innerHTML = h;
   paintPush(); paintEco();
   clearInterval(tick);
@@ -385,7 +385,7 @@ function render() {
     h += `<h2 class="sec">Усі секції</h2><div class="box">${blds.map(b => `<div class="bld"><h3>${esc(b)}</h3><div class="secs">${secs.filter(x => x.building === b).map(x => { const xk = kind(x.group, x.state); return `<div class="sc${x.id === s.id ? ' mine' : ''}" role="img" aria-label="${esc(b + ', ' + x.name + ': ' + G[xk].t)}"><span class="dot" style="--c:${G[xk].c}"></span>${esc(x.name.replace('Секція ', 'С'))}<small>${xk === 'on' ? 'світло' : xk === 'unk' ? 'н/д' : x.battery != null ? x.battery + '%' : 'немає'}</small></div>`; }).join('')}</div></div>`).join('')}
       <div class="sub muted" style="font-size:12px">Довідково: стан усіх секцій. Застосунок і пуші — для вашої, Будинок 56 · Секція 3.${status.total != null ? ` Зі світлом: ${status.on} з ${status.total}.` : ''}</div></div>`;
 
-    h += `<p class="note">Стан оновлюється наживо при відкритті; сервер перевіряє світло щохвилини й одразу надсилає пуш.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
+    h += `<p class="note">Стан оновлюється наживо при відкритті; сервер записує стан секції щохвилини. Секція — довідка, пушів про неї немає.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
 
 
   }
@@ -497,7 +497,7 @@ function renderDtek() {
   }, 1000);
 }
 
-/* ---------- пуші: підписка на посередника (він щохвилини перевіряє OkLand і сам надсилає сповіщення) ---------- */
+/* ---------- пуші: підписка на посередника (він раз на 3 хв перевіряє реле квартири й сам надсилає сповіщення) ---------- */
 const b64u = buf => { let x = ''; for (const c of new Uint8Array(buf)) x += String.fromCharCode(c); return btoa(x).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const fromB64u = x => Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((x.length + 3) % 4)), c => c.charCodeAt(0));
 const standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
@@ -542,7 +542,7 @@ async function paintPush() {
   sw.disabled = false;
   sw.setAttribute('aria-checked', String(st.on));
   const tr = $('#testRow'); if (tr) tr.hidden = !st.on;
-  hint.textContent = st.on ? 'Увімкнено: перевірка щохвилини, пуш приходить за ~1 хв' : 'Вимкнено';
+  hint.textContent = st.on ? 'Увімкнено: перевірка раз на 3 хв, пуш — за ≈ 3–6 хв після зміни' : 'Вимкнено';
 }
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }

@@ -160,18 +160,47 @@ await (async () => {
   const T0 = Date.parse('2026-12-16T10:00:00+02:00');
   let r = await homeTick(env, T0, [apt(true), net(true), boil(0)]);
   assert.equal(r.src, 'grid'); assert.equal(r.msgs.length, 0, 'перший запуск — без пуша');
-  r = await homeTick(env, T0 + 2 * M, [apt(true), net(false), boil(1900)]);
+  r = await homeTick(env, T0 + 3 * M, [apt(true), net(false), boil(1900)]);
+  assert.equal(r.src, 'grid'); assert.equal(r.msgs.length, 0, 'перший замір без мережі — ще чекаємо підтвердження');
+  r = await homeTick(env, T0 + 6 * M, [apt(true), net(false), boil(1900)]);
   assert.equal(r.src, 'inv'); assert.deepEqual(r.msgs.map(x => x.tag), ['home-src'], 'про бойлер — у тому ж пуші');
   assert.equal(r.msgs[0].title, '🟡 Тю, світло зникло'); assert.equal(r.msgs[0].body, 'Тримаємось на інверторі, квартира бере 200 Вт.\n♨️ Бойлер гріє від інвертора (1,9 кВт) — батарея сяде швидше ⚠️');
-  r = await homeTick(env, T0 + 4 * M, [apt(true), net(false), boil(1900)]);
+  assert.equal(JSON.parse(kv.home).srcAt, T0 + 3 * M, 'час зміни — від першого заміру');
+  r = await homeTick(env, T0 + 9 * M, [apt(true), net(false), boil(1900)]);
   assert.equal(r.msgs.length, 0, 'без змін — тиша, бойлер нагадує лише раз');
-  const kvBefore = kv.home; await homeTick(env, T0 + 6 * M, [apt(true), net(false), boil(1900)]); assert.equal(kv.home, kvBefore, 'без змін — без запису в KV');
-  r = await homeTick(env, T0 + 8 * M, [apt(true), net(true), boil(0)]);
-  assert.equal(r.msgs[0].title, '🟢 Тю, світло є!'); assert.equal(r.msgs[0].body, 'Мережа повернулась після 6 хв.\n♨️ Водичка в бойлері вже гаряча 🛁');
+  const kvBefore = kv.home; await homeTick(env, T0 + 12 * M, [apt(true), net(false), boil(1900)]); assert.equal(kv.home, kvBefore, 'без змін — без запису в KV');
+  r = await homeTick(env, T0 + 15 * M, [apt(true), net(true), boil(0)]); assert.equal(r.msgs.length, 0);
+  r = await homeTick(env, T0 + 18 * M, [apt(true), net(true), boil(0)]);
+  assert.equal(r.msgs[0].title, '🟢 Тю, світло є!'); assert.equal(r.msgs[0].body, 'Мережа повернулась після 12 хв.\n♨️ Водичка в бойлері вже гаряча 🛁');
   const offB = { ...boil(0), online: false };
-  r = await homeTick(env, T0 + 10 * M, [apt(true), net(true), offB]); assert.equal(r.msgs.length, 0);
-  r = await homeTick(env, T0 + 22 * M, [apt(true), net(true), offB]); assert.equal(r.msgs[0].tag.startsWith('home-off'), true, 'не на зв\'язку понад 10 хв');
+  r = await homeTick(env, T0 + 21 * M, [apt(true), net(true), offB]); assert.equal(r.msgs.length, 0);
+  r = await homeTick(env, T0 + 33 * M, [apt(true), net(true), offB]); assert.equal(r.msgs[0].tag.startsWith('home-off'), true, 'не на зв\'язку понад 10 хв');
   n++; console.log('✓ Квартира: пуші лише за реле, нагадування про бойлер, пристрій не на зв\'язку, KV лише при змінах');
+}
+
+// Квартира: лічильник «Мережа» (до АВР) зникає зі зв'язку разом з містом; збої лічильника не дають хибних пушів
+{
+  const { homeTick, homeSrc, widgetShape } = await import('../../cloudflare/svitlo-worker.js');
+  const kv = {}; const env = { SV: { get: async (k) => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
+  const dev = (name, v, extra = {}) => ({ name, cat: 'cz', online: true, v, u: { cur_voltage: 'V', cur_power: 'W' }, ...extra });
+  const apt = (on = true) => dev('Квартира', { switch_1: true, cur_voltage: on ? 220 : 0, cur_power: 300 });
+  const net = (v = 221, online = true) => dev('Мережа', { cur_voltage: v }, { online });
+  const unknown = { name: 'Мережа', cat: 'zndb', online: true, v: { forward_energy_total: 5 }, u: {} };
+  assert.equal(homeSrc([apt(), net(221, false)]), 'inv', 'лічильник не на зв\'язку, квартира живиться — інвертор');
+  assert.equal(homeSrc([apt(false), net(221, false)]), 'none');
+  const T0 = Date.parse('2026-12-16T10:00:00+02:00'); let r;
+  await homeTick(env, T0, [apt(), net()]);
+  r = await homeTick(env, T0 + 3 * M, [apt(), net(221, false)]); assert.equal(r.msgs.length, 0);
+  r = await homeTick(env, T0 + 6 * M, [apt(), net()]); assert.equal(r.msgs.length, 0, 'лічильник на хвилину зник з Wi-Fi — без пуша');
+  r = await homeTick(env, T0 + 9 * M, [apt(), unknown]); r = await homeTick(env, T0 + 12 * M, [apt(), unknown]);
+  assert.equal(r.msgs.length, 0, 'напруга невідома — не «світло повернулось»'); assert.equal(r.src, 'grid');
+  r = await homeTick(env, T0 + 15 * M, [apt(), net()]); assert.equal(r.msgs.length, 0);
+  assert.equal(JSON.parse(kv.home).srcAt, T0, '«вже …» не збивається');
+  assert.equal(widgetShape([apt(), unknown], JSON.parse(kv.home)).since, T0, 'віджет: «вже …» від справжньої зміни');
+  r = await homeTick(env, T0 + 18 * M, [apt(), net(221, false)]); r = await homeTick(env, T0 + 21 * M, [apt(), net(221, false)]);
+  assert.equal(r.msgs[0].title, '🟡 Тю, світло зникло', 'справжнє відключення — пуш після другого заміру');
+  r = await homeTick(env, T0 + 40 * M, [apt(), net(221, false)]); assert.equal(r.msgs.length, 0, 'лічильник без міста — без пуша «не на зв\'язку»');
+  n++; console.log('✓ Квартира: лічильник не на зв\'язку = інвертор, підтвердження двома замірами, без хибного «світло є»');
 }
 
 // Економ-режим пам'ятає стан до переходу: вимкнена до відключення підлога з поверненням мережі лишається вимкненою
@@ -185,11 +214,15 @@ await (async () => {
   const T0 = Date.parse('2026-12-16T10:00:00+02:00');
   await homeTick(env, T0, devs(true), cmd);
   await homeTick(env, T0 + 2 * M, devs(false), cmd);
+  assert.deepEqual(calls, [], 'один замір — ще нічого не вимикаємо');
+  await homeTick(env, T0 + 5 * M, devs(false), cmd);
   assert.deepEqual(calls, ['Бойлер:false', 'Підлога ванна:false'], 'вимикаємо лише увімкнене');
   calls.length = 0;
   await homeTick(env, T0 + 60 * M, devs(true), cmd);
+  await homeTick(env, T0 + 63 * M, devs(true), cmd);
   assert.deepEqual(calls, ['Бойлер:true', 'Підлога ванна:true'], 'вмикаємо назад лише те, що вимикали; «Підлога кухня» лишається вимкненою');
   { const kv2 = { home: JSON.stringify({ eco: true, src: 'grid', srcAt: T0 }) }; const env2 = { SV: { get: async k => kv2[k] ? JSON.parse(kv2[k]) : null, put: async (k, v) => { kv2[k] = v; } } };
+    await homeTick(env2, T0 + 2 * M, devs(false), async () => {});
     const r = await homeTick(env2, T0 + 5 * M, devs(false), async () => {});
     assert.equal(r.msgs.length, 1, 'економ-режим — у тому ж пуші, без окремого');
     assert.equal(r.msgs[0].body, 'Тримаємось на інверторі, квартира бере 300 Вт.\n♨️ Бойлер відпочиває 😴\n🌿 Підлога ванна теж відпочиває 😴'); }

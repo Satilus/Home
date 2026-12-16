@@ -431,14 +431,18 @@ export const voltOf = d => {
   if (typeof v.phase_a === 'string') { try { const b = atob(v.phase_a); if (b.length >= 2) return ((b.charCodeAt(0) << 8) | b.charCodeAt(1)) / 10; } catch (e) {} }
   return null;
 };
-/* джерело живлення квартири лише за реальними реле: grid — мережа, inv — інвертор, on — світло є (реле «Мережа» ще немає), none — світла немає, unk — реле не на зв'язку */
+/* джерело живлення квартири лише за реальними реле: grid — мережа, inv — інвертор, on — світло є, але звідки невідомо, none — світла немає, unk — реле не на зв'язку.
+   Лічильник «Мережа» стоїть до АВР і живиться від міста: зник зі зв'язку, а «Квартира» живиться — отже, квартира на інверторі. */
+/* «on» (звідки світло — невідомо) не перебиває вже відоме джерело: інакше збій лічильника дав би хибне «світло повернулось» */
+export const steadySrc = (src, H = {}) => src === 'on' && (H.src === 'grid' || H.src === 'inv') ? H.src : src;
 export function homeSrc(devs) {
   const apt = devs.find(d => kindOf(d) === 'apt'), net = devs.find(d => kindOf(d) === 'net');
   if (!apt) return null;
   if (!apt.online) return 'unk';
   const on = (voltOf(apt) || 0) > 100 && apt.v.switch_1 !== false;
   if (!on) return 'none';
-  if (!net || !net.online) return 'on';
+  if (!net) return 'on';
+  if (!net.online) return 'inv';
   const nv = voltOf(net);
   if (nv == null) return 'on';   // лічильник на зв'язку, але напруги не віддає — не вгадувати (економ-режим не спрацює помилково)
   return nv > 100 ? 'grid' : 'inv';
@@ -487,7 +491,7 @@ async function tuyaControl(req, env, cors) {
 /* коротка зведена відповідь для віджета iPhone: світло в квартирі, бойлер, заряд домашнього акумулятора (поки null — дані дасть ESP32).
    Бере знімок стану з кешу (getHome без fresh), тож ліміт Tuya не витрачає */
 export function widgetShape(devs, H = {}) {
-  const src = homeSrc(devs), b = devs.find(d => kindOf(d) === 'boiler'), apt = devs.find(d => kindOf(d) === 'apt');
+  const src = steadySrc(homeSrc(devs), H), b = devs.find(d => kindOf(d) === 'boiler'), apt = devs.find(d => kindOf(d) === 'apt');
   return { success: true, src: src || 'unk', since: H.src === src ? H.srcAt || null : null, eco: !!H.eco,
     w: apt && apt.online && typeof apt.v.cur_power === 'number' ? apt.v.cur_power : null,
     boiler: b ? { online: !!b.online, on: !!b.v.switch_1, w: typeof b.v.cur_power === 'number' ? b.v.cur_power : null, eco: (H.ecoOff || []).includes(b.name), line: boilerLine(b, src, (H.ecoOff || []).includes(b.name) ? [b.name] : []) } : null,
@@ -526,10 +530,18 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd) {
   const devs = devsIn || (await getHome(env, true)).devs;
   const H = (await env.SV.get('home', { type: 'json' })) || {}, before = JSON.stringify(H), msgs = [];
   H.off ||= {}; H.low ||= {}; H.ecoOff ||= [];
-  const src = homeSrc(devs), apt = devs.find(d => kindOf(d) === 'apt');
+  const raw = steadySrc(homeSrc(devs), H), apt = devs.find(d => kindOf(d) === 'apt');
   const boil = devs.find(d => kindOf(d) === 'boiler');
-  if (src && src !== 'unk' && src !== H.src) {
-    const was = H.src, gone = H.srcAt ? fmtDur(now - H.srcAt) : '';
+  /* зміна джерела — лише після двох однакових замірів поспіль (≈ 3 хв): одне хибне значення не вимкне бойлер і не дасть пуша */
+  let go = false, at = now;
+  if (raw && raw !== 'unk' && raw !== H.src) {
+    if (!H.src) go = true;
+    else if (H.pend && H.pend.src === raw) { go = true; at = H.pend.t; }
+    else H.pend = { src: raw, t: now };
+  }
+  if (H.pend && (go || H.pend.src !== raw)) delete H.pend;
+  if (go) {
+    const src = raw, was = H.src, gone = H.srcAt ? fmtDur(at - H.srcAt) : '';
     /* економ-режим: на інверторі вимкнути бойлер і теплу підлогу, з поверненням мережі — увімкнути те, що вимикали */
     let offd = [], back = [];
     if (H.eco && src === 'inv') {
@@ -560,15 +572,16 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd) {
         if (src === 'inv' && bl && /гріє від інвертора/.test(bl)) H.boilWarn = true;   // уже сказали в цьому ж пуші
       }
     }
-    H.src = src; H.srcAt = now;
+    H.src = src; H.srcAt = at;
   }
   /* бойлер почав гріти від інвертора пізніше (без економ-режиму) — нагадати один раз */
+  const src = H.src || raw;
   const heating = src === 'inv' && boil && boil.online && boil.v.switch_1 && (boil.v.cur_power || 0) > 50;
   if (heating && !H.eco && !H.boilWarn) { msgs.push({ title: '🟡 Тю, бойлер гріє від інвертора', body: 'Бере ' + W(boil.v.cur_power) + ' — батарея сяде швидше ⚠️', tag: 'home-boil' }); H.boilWarn = true; }
   if (!heating && H.boilWarn) H.boilWarn = false;
   /* пристрої не на зв'язку понад 10 хв, батарейки ≤ 20 % */
   for (const d of devs) {
-    if (d.cat === 'wg2') continue;
+    if (d.cat === 'wg2' || kindOf(d) === 'net') continue;   // лічильник «Мережа» без міста й має бути не на зв'язку — про це пуш «світло зникло»
     const o = H.off[d.name];
     if (!d.online) { if (!o) H.off[d.name] = { t: now }; else if (!o.sent && now - o.t > 10 * 60e3) { msgs.push({ title: '📡 Пристрій не на зв\'язку', body: `«${d.name}» не відповідає ${fmtDur(now - o.t)}`, tag: 'home-off-' + d.name.slice(0, 20) }); o.sent = true; } }
     else if (o) delete H.off[d.name];
