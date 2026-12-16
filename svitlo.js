@@ -205,42 +205,59 @@ function fitTitle() {
 }
 addEventListener('resize', () => fitTitle());
 
-/* ---------- перемикання вкладок: натискання на панелі або свайп пальцем уліво/вправо ---------- */
-const ORDER = ['home', 'now', 'dtek'];
-function goTab(t, dir) {
+/* ---------- перемикання вкладок: натискання на панелі або свайп пальцем уліво/вправо ----------
+   вміст іде за пальцем 1:1 (на крайніх вкладках — пружний опір), після відпускання старий екран доїжджає за край,
+   новий — заїжджає з протилежного боку; позиція прокрутки кожної вкладки запам'ятовується */
+const ORDER = ['home', 'now', 'dtek'], scrollOf = {};
+const EASE_OUT = 'cubic-bezier(.2,.9,.25,1)';
+function slideIn(app, from) {
+  app.style.transition = 'none'; app.style.transform = `translate3d(${from}px,0,0)`;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    app.style.transition = `transform .36s ${EASE_OUT}`; app.style.transform = 'translate3d(0,0,0)';
+  }));
+}
+function goTab(t, dir, fromPx) {
   if (!ORDER.includes(t) || t === tab) return;
   if (dir == null) dir = ORDER.indexOf(t) > ORDER.indexOf(tab) ? 1 : -1;
+  scrollOf[tab] = scrollY;
   tab = t; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {}
   window.TyuSound && TyuSound.play('tick'); clearInterval(tick);
-  render(); scrollTo({ top: 0 });
-  const app = $('#app'); app.classList.remove('sw-l', 'sw-r'); void app.offsetWidth; app.classList.add(dir > 0 ? 'sw-l' : 'sw-r');
+  render(); scrollTo(0, scrollOf[tab] || 0);
+  const app = $('#app');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) slideIn(app, fromPx != null ? fromPx : dir * Math.min(innerWidth * 0.3, 120));
   if (tab === 'dtek') loadDtek(); if (tab === 'now') loadDhist(); if (tab === 'home') loadTuya();
 }
 (() => {
-  let x0 = 0, y0 = 0, t0 = 0, on = false, horiz = null;
+  let x0 = 0, y0 = 0, on = false, horiz = null, dx = 0, lastX = 0, lastT = 0, vel = 0, raf = 0;
   const app = () => $('#app');
+  const paint = () => { raf = 0; const i = ORDER.indexOf(tab), edge = (dx > 0 && i === 0) || (dx < 0 && i === ORDER.length - 1);
+    const x = edge ? dx * 0.25 : dx; app().style.transform = `translate3d(${x}px,0,0)`; };
   addEventListener('touchstart', e => {
     const p = e.touches[0];
-    on = e.touches.length === 1 && tab !== 'settings' && p.clientX > 24 && p.clientX < innerWidth - 24 && !e.target.closest('#tabs, .seg, input, select, textarea, .sheet, .syncov');
-    x0 = p.clientX; y0 = p.clientY; t0 = Date.now(); horiz = null;
+    on = e.touches.length === 1 && tab !== 'settings' && p.clientX > 20 && p.clientX < innerWidth - 20 && !e.target.closest('#tabs, .seg, input, select, textarea, .sheet, .syncov, header');
+    x0 = lastX = p.clientX; y0 = p.clientY; lastT = performance.now(); horiz = null; dx = 0; vel = 0;
   }, { passive: true });
   addEventListener('touchmove', e => {
     if (!on) return;
-    const p = e.touches[0], dx = p.clientX - x0, dy = p.clientY - y0;
-    if (horiz == null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) horiz = Math.abs(dx) > Math.abs(dy) * 1.4;
+    const p = e.touches[0], ddx = p.clientX - x0, ddy = p.clientY - y0;
+    if (horiz == null && (Math.abs(ddx) > 8 || Math.abs(ddy) > 8)) { horiz = Math.abs(ddx) > Math.abs(ddy) * 1.2; if (horiz) { x0 = p.clientX; app().style.transition = 'none'; app().style.willChange = 'transform'; } }
     if (!horiz) return;
-    const i = ORDER.indexOf(tab), edge = (dx > 0 && i === 0) || (dx < 0 && i === ORDER.length - 1);
-    app().style.transform = `translateX(${dx * (edge ? 0.15 : 0.35)}px)`; app().style.transition = 'none';
-  }, { passive: true });
-  addEventListener('touchend', e => {
+    e.preventDefault();   // поки тягнемо вбік — сторінка не прокручується
+    const now = performance.now(); vel = (p.clientX - lastX) / Math.max(1, now - lastT); lastX = p.clientX; lastT = now;
+    dx = p.clientX - x0; if (!raf) raf = requestAnimationFrame(paint);
+  }, { passive: false });
+  const end = () => {
     if (!on) return; on = false;
-    const a = app(); a.style.transition = 'transform .25s cubic-bezier(.32,.72,0,1)'; a.style.transform = '';
     if (!horiz) return;
-    const p = e.changedTouches[0], dx = p.clientX - x0, fast = Date.now() - t0 < 500;
-    if (Math.abs(dx) < (fast ? 50 : 110)) return;
-    const i = ORDER.indexOf(tab), j = i + (dx < 0 ? 1 : -1);
-    if (j >= 0 && j < ORDER.length) { a.style.transition = ''; goTab(ORDER[j], dx < 0 ? 1 : -1); }
-  }, { passive: true });
+    const a = app(), W = innerWidth, i = ORDER.indexOf(tab), dir = dx < 0 ? 1 : -1, j = i + dir;
+    const go = j >= 0 && j < ORDER.length && (Math.abs(dx) > W * 0.28 || (Math.abs(vel) > 0.35 && Math.sign(vel) === -dir));
+    a.style.willChange = '';
+    if (!go) { a.style.transition = `transform .4s ${EASE_OUT}`; a.style.transform = 'translate3d(0,0,0)'; return; }
+    a.style.transition = 'transform .16s cubic-bezier(.4,0,1,1)'; a.style.transform = `translate3d(${-dir * W}px,0,0)`;
+    setTimeout(() => goTab(ORDER[j], dir, dir * W), 150);
+  };
+  addEventListener('touchend', end, { passive: true });
+  addEventListener('touchcancel', end, { passive: true });
 })();
 
 function render() {

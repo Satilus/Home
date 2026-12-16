@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<script src="shared.js?v=79"></script>
+<script src="shared.js?v=80"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -140,10 +140,8 @@ h2.sec{font-size:22px;font-weight:700;letter-spacing:-.01em;margin:28px 4px 10px
 /* таймер за графіком */
 .dtimer .hm-pow b{font-size:44px}
 .mon .hm-pow b{font-size:34px}
-#app.sw-l{animation:swl .32s cubic-bezier(.32,.72,0,1)}#app.sw-r{animation:swr .32s cubic-bezier(.32,.72,0,1)}
-@keyframes swl{from{opacity:.4;transform:translateX(40px)}to{opacity:1;transform:none}}
-@keyframes swr{from{opacity:.4;transform:translateX(-40px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){#app.sw-l,#app.sw-r{animation:none}}
+#app{touch-action:pan-y;backface-visibility:hidden}
+html,body{overflow-x:hidden}
 .strip{position:relative;height:28px;border-radius:8px;background:var(--fill);overflow:hidden}
 .strip .so{position:absolute;top:0;bottom:0;background:var(--off)}
 .strip .past{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--card) 55%,transparent)}
@@ -311,7 +309,7 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=79">
+<link rel="stylesheet" href="glass.css?v=80">
 <style>
 /* акцент — системний синій: червоний у застосунку означає «немає живлення», тож кнопки й вибір не мають бути червоними (Apple HIG) */
 :root,:root[data-theme]{--tint:#007AFF}
@@ -324,7 +322,7 @@ body::before{display:none!important}
 #app .seg{background:var(--fill)!important;border:0!important;box-shadow:none!important}
 .irow{position:relative}.irow + .irow{border-top:0!important}.irow + .irow::before{content:"";position:absolute;left:44px;right:0;top:0;border-top:.5px solid var(--sep)}
 </style>
-<script src="motion.js?v=79" defer></script>
+<script src="motion.js?v=80" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -340,8 +338,8 @@ body::before{display:none!important}
   <button data-tab="dtek" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17h2"/></svg>Графік</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=79"></script>
-<script src="svitlo-home.js?v=79"></script>
-<script src="svitlo.js?v=79"></script>
+<script src="svitlo-core.js?v=80"></script>
+<script src="svitlo-home.js?v=80"></script>
+<script src="svitlo.js?v=80"></script>
 </body>
 </html>
