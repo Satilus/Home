@@ -143,21 +143,25 @@ function segments(sec, from, to) { return SC.segments(eventsOf(sec), from, to); 
 
 const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? 'щойно' : m < 60 ? m + ' хв тому' : dur(Date.now() - t) + ' тому'; };
 const updText = () => status && status.fetched ? `${status.live ? 'Оновлено' : 'Остання перевірка'} ${ago(status.fetched)} · ${hm(status.fetched)}` : 'Ще не перевірялося';
-/* ---------- головний індикатор: кільце + анімована іконка для кожного стану ---------- */
+/* ---------- головний індикатор: плаский об'ємний прямокутник ----------
+   мережа — суцільна зелена смуга з вилкою, пульсує; від інвертора — форма батареї з жовтою заливкою за зарядом
+   аварійного інвертора (< 20 % — червона); живлення немає — порожня батарея з червоною рамкою; немає даних — сіра смуга */
 const IND = {
-  on: `<svg viewBox="0 0 64 64" aria-hidden="true"><g class="i-rays" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M32 4v6"/><path d="M12.2 12.2l4.2 4.2"/><path d="M51.8 12.2l-4.2 4.2"/><path d="M4 31h6"/><path d="M54 31h6"/></g><path class="i-bulb" d="M32 16a14 14 0 0 0-8.4 25.2c1.6 1.2 2.4 2.8 2.4 4.8v1h12v-1c0-2 .8-3.6 2.4-4.8A14 14 0 0 0 32 16z" fill="currentColor"/><path d="M27 52h10M28.5 57h7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`,
-  battery: p => `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="20" width="44" height="24" rx="6" fill="none" stroke="currentColor" stroke-width="3.5"/><rect x="54" y="27" width="4" height="10" rx="2" fill="currentColor"/><rect class="i-fill" x="13" y="25" width="${Math.max(2, Math.round(34 * p / 100))}" height="14" rx="3" fill="currentColor"/><path class="i-bolt" d="M33 22l-7 11h6l-2 9 8-12h-6l1-8z" fill="var(--c)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
-  off: `<svg viewBox="0 0 64 64" aria-hidden="true"><path class="i-bulb" d="M32 16a14 14 0 0 0-8.4 25.2c1.6 1.2 2.4 2.8 2.4 4.8v1h12v-1c0-2 .8-3.6 2.4-4.8A14 14 0 0 0 32 16z" fill="none" stroke="currentColor" stroke-width="3.5"/><path d="M27 52h10M28.5 57h7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M12 10l40 44" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>`,
-  unk: `<svg viewBox="0 0 64 64" aria-hidden="true"><g fill="currentColor"><circle class="i-d1" cx="18" cy="32" r="5"/><circle class="i-d2" cx="32" cy="32" r="5"/><circle class="i-d3" cx="46" cy="32" r="5"/></g></svg>`
+  plug: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z" fill="currentColor"/><path d="M12 17v5"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.6 2 5 13.4h6.1L9.9 22 19 10.3h-6.2z"/></svg>',
+  off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.6 2 5 13.4h6.1L9.9 22 19 10.3h-6.2z"/><path d="M3 3l18 18"/></svg>',
+  unk: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>'
 };
 function indicator(k, s) {
   const m = s.inverters.find(i => /опален|вода/i.test(i.name)) || s.inverters.filter(i => i.battery != null).sort((a, b) => a.battery - b.battery)[0];
-  const pct = k === 'on' ? 100 : k === 'unk' ? 30 : m && m.battery != null ? m.battery : 0;
-  const icon = k === 'battery' ? IND.battery(pct) : IND[k];
-  return `<div class="ind k-${k}" role="img" aria-label="${G[k].t}">
-    <svg class="ind-ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="trk" cx="60" cy="60" r="54"/><circle class="val" cx="60" cy="60" r="54" pathLength="100" style="stroke-dasharray:${pct} 100"/>${k === 'on' ? '<circle class="sweep" cx="60" cy="60" r="54" pathLength="100"/>' : ''}</svg>
-    <div class="ind-core">${icon}</div>
-    ${k === 'battery' || k === 'off' ? `<div class="ind-pct">${pct}%</div>` : ''}
+  const pct = k === 'battery' && m && m.battery != null ? Math.max(0, Math.min(100, m.battery)) : null;
+  const lvl = k === 'on' ? 100 : k === 'battery' ? (pct == null ? 0 : pct) : 0;
+  const shape = k === 'battery' || k === 'off' ? 'bat' : 'flat';
+  const icon = k === 'on' ? IND.plug : k === 'battery' ? IND.bolt : IND[k];
+  const txt = k === 'on' ? 'Мережа' : k === 'battery' ? (pct == null ? 'Від батарей' : pct + '%') : k === 'off' ? 'Немає живлення' : 'Немає даних';
+  const lab = w => `<div class="ind-lab"${w ? ` style="width:${w}"` : ''}>${icon}<span>${txt}</span></div>`;
+  return `<div class="ind k-${k}${k === 'battery' && pct != null && pct < 20 ? ' low' : ''} s-${shape}" role="img" aria-label="${esc(G[k].t + (pct != null ? ', заряд ' + pct + '%' : ''))}">
+    <div class="ind-body">${lab()}${lvl ? `<div class="ind-fill" style="width:${lvl}%">${lab((10000 / lvl).toFixed(2) + '%')}</div>` : ''}</div><div class="ind-nub"></div>
   </div>`;
 }
 
