@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<script src="shared.js?v=69"></script>
+<script src="shared.js?v=70"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -39,8 +39,8 @@ h2.sec{font-size:22px;font-weight:700;letter-spacing:-.01em;margin:28px 4px 10px
 .box{background:var(--card);border-radius:22px;padding:16px;margin-bottom:12px}
 .muted{color:var(--muted)}
 /* «Моніторинг»: картка стану (росте на всю висоту) → список інверторів → кнопка оновлення; без прокрутки */
-.mon{display:flex;flex-direction:column;gap:12px;min-height:calc(100dvh - 222px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
-.mon .now{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;margin:0}
+.mon{display:flex;flex-direction:column;gap:12px}
+.mon .now{display:flex;flex-direction:column;align-items:center;margin:0;padding:20px 16px 18px}
 .st{font-size:17px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums}
 .st b{color:var(--c);font-weight:600}
 .st2{font-size:15px;color:var(--muted);margin-top:2px}
@@ -289,14 +289,14 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=69">
+<link rel="stylesheet" href="glass.css?v=70">
 <style>
 /* акцент — системний синій: червоний у застосунку означає «немає живлення», тож кнопки й вибір не мають бути червоними (Apple HIG) */
 :root,:root[data-theme]{--tint:#007AFF}
 @media (prefers-color-scheme:dark){:root,:root[data-theme]{--tint:#0A84FF}}
 html.svone .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
 </style>
-<script src="motion.js?v=69" defer></script>
+<script src="motion.js?v=70" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -312,8 +312,8 @@ html.svone .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))!importa
   <button data-tab="dtek" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17h2"/></svg>Графік</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=69"></script>
-<script src="svitlo-home.js?v=69"></script>
-<script src="svitlo.js?v=69"></script>
+<script src="svitlo-core.js?v=70"></script>
+<script src="svitlo-home.js?v=70"></script>
+<script src="svitlo.js?v=70"></script>
 </body>
 </html>

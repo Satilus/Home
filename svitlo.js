@@ -159,9 +159,11 @@ function indicator(k, s) {
   const shape = k === 'battery' || k === 'off' ? 'bat' : 'flat';
   const icon = k === 'on' ? IND.plug : k === 'battery' ? IND.bolt : IND[k];
   const txt = k === 'on' ? 'Мережа' : k === 'battery' ? (pct == null ? 'Від батарей' : pct + '%') : k === 'off' ? 'Немає живлення' : 'Немає даних';
-  const lab = w => `<div class="ind-lab"${w ? ` style="width:${w}"` : ''}>${icon}<span>${txt}</span></div>`;
+  const lab = st => `<div class="ind-lab"${st ? ` style="${st}"` : ''}>${icon}<span>${txt}</span></div>`;
+  /* напис — цілком у заливці, якщо вона широка, інакше — на порожній частині, щоб не різався краєм заливки */
+  const inFill = lvl >= 35;
   return `<div class="ind k-${k}${k === 'battery' && pct != null && pct < 20 ? ' low' : ''} s-${shape}" role="img" aria-label="${esc(G[k].t + (pct != null ? ', заряд ' + pct + '%' : ''))}">
-    <div class="ind-body">${lab()}${lvl ? `<div class="ind-fill" style="width:${lvl}%">${lab((10000 / lvl).toFixed(2) + '%')}</div>` : ''}</div><div class="ind-nub"></div>
+    <div class="ind-body">${lvl ? `<div class="ind-fill" style="width:${lvl}%">${inFill ? lab() : ''}</div>` : ''}${inFill ? '' : lab(lvl ? `left:${lvl}%;width:${100 - lvl}%` : '')}</div><div class="ind-nub"></div>
   </div>`;
 }
 
