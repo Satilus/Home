@@ -578,7 +578,7 @@ document.addEventListener('click', async e => {
   if (e.target.closest('#settingsBtn')) { prevTab = tab; tab = 'settings'; window.TyuSound && TyuSound.play('tick'); render(); scrollTo({ top: 0 }); return; }
   if (e.target.closest('#backBtn')) { tab = prevTab || 'home'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
   const dd = e.target.closest('[data-dday]'); if (dd) { dday = dd.dataset.dday; window.TyuSound && TyuSound.play('tick'); renderDtek(); return; }
-  const tb = e.target.closest('#tabs [data-tab]'); if (tb) { goTab(tb.dataset.tab); return; }
+  const tb = e.target.closest('#tabs [data-tab]'); if (tb) { if (tb.dataset.tab === tab) { scrollOf[tab] = 0; scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } else goTab(tb.dataset.tab); return; }   // повторне натискання на відкриту вкладку — угору, як в iOS
   const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
   const rb = e.target.closest('#refreshBig'); if (rb) {
     if (rb.classList.contains('spin')) return;
