@@ -158,15 +158,19 @@ function indicator(k, s) {
 /* ---------- «Останні зміни»: вертикальна стрічка часу ---------- */
 const CH = { on: 'Світло з\'явилося', battery: 'Світло зникло', off: 'Живлення зникло', unk: 'Немає даних' };
 function dayLabel(t) { const ds = dayStart(Date.now()), d = dayStart(t); return d === ds ? 'Сьогодні' : d === ds - 864e5 ? 'Вчора' : DAYS[new Date(t).getDay()] + ', ' + new Date(t).getDate() + '.' + pad(new Date(t).getMonth() + 1); }
+/* «Останні зміни»: поточна доба відкрита, попередні дні згорнуті в <details id="tlvOld"> (стан розгортання зберігається між оновленнями) */
+let oldOpen = false;
+if (typeof document !== 'undefined') document.addEventListener('toggle', e => { if (e.target && e.target.id === 'tlvOld') oldOpen = e.target.open; }, true);
 function changesHtml(list, now) {
   const len = p => (p.e == null ? now : p.e) - p.s;
   const max = Math.max(36e5, ...list.map(len));
-  let day = '', h = '<div class="tlv">';
-  for (const p of list) {
-    const dl = dayLabel(p.s);
-    if (dl !== day) { day = dl; h += `<div class="tlv-day">${dl}</div>`; }
-    const live = p.e == null, d = len(p), g = G[p.kind];
-    h += `<div class="tlv-item${live ? ' live' : ''}" style="--c:${g.c}">
+  const t0 = dayStart(now), isNow = p => p.e == null || p.e > t0;   // період, що триває або закінчився сьогодні
+  const items = arr => { let day = '', h = '';
+    for (const p of arr) {
+      const dl = dayLabel(p.s);
+      if (dl !== day) { day = dl; h += `<div class="tlv-day">${dl}</div>`; }
+      const live = p.e == null, d = len(p), g = G[p.kind];
+      h += `<div class="tlv-item${live ? ' live' : ''}" style="--c:${g.c}">
       <div class="tlv-time">${hm(p.s)}</div>
       <div class="tlv-rail"><span class="tlv-dot">${svg(g.ic)}</span></div>
       <div class="tlv-body">
@@ -174,8 +178,12 @@ function changesHtml(list, now) {
         <div class="tlv-bar"><i style="width:${Math.max(3, d / max * 100)}%"></i></div>
         <small>${hm(p.s)} → ${live ? 'зараз' : (dayStart(p.e) !== dayStart(p.s) ? dayLabel(p.e).toLowerCase() + ' ' : '') + hm(p.e)}</small>
       </div></div>`;
-  }
-  return h + '</div>';
+    }
+    return h; };
+  const cur = list.filter(isNow), old = list.filter(p => !isNow(p));
+  let h = `<div class="tlv">${cur.length ? items(cur) : '<div class="muted" style="font-size:15px">Сьогодні змін не було</div>'}</div>`;
+  if (old.length) h += `<details class="tlv-old" id="tlvOld"${oldOpen ? ' open' : ''}><summary>Попередні дні <span>${old.length} ${old.length % 10 === 1 && old.length % 100 !== 11 ? 'зміна' : [2, 3, 4].includes(old.length % 10) && ![12, 13, 14].includes(old.length % 100) ? 'зміни' : 'змін'}</span></summary><div class="tlv">${items(old)}</div></details>`;
+  return h;
 }
 
 /* ---------- екран «Налаштування» (⚙ у заголовку) ---------- */
@@ -368,7 +376,7 @@ function render() {
     h += `</div></div>`;
 
     /* останні події */
-    recent = SC.periods(ev, now).reverse().slice(0, 12);
+    recent = SC.periods(ev, now).reverse().slice(0, 20);
     if (recent.length) h += `<h2 class="sec">Останні зміни</h2><div class="box">${changesHtml(recent, now)}</div>
       <p class="note" style="margin-top:-4px">Смужка — тривалість періоду. «≥» — точний початок невідомий (до початку записів або після перерви в даних).</p>`;
 
