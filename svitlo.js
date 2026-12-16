@@ -20,8 +20,8 @@ const G = {
   unk: { c: 'var(--unk)', t: 'Немає даних', ic: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01"/>' }
 };
 const kind = (group, state) => group === 'on' ? 'on' : group === 'off' ? (state === 'off' ? 'off' : 'battery') : 'unk';
-/* призначення інвертора за назвою: «опалення + вода» — аварійне живлення всієї секції; «Інвертор N.N» — ліфт і відеоспостереження */
-const role = i => /опален|вода/i.test(i.name) ? { n: 1, t: 'Аварійне живлення' } : /інвертор\s*\d/i.test(i.name) ? { n: 2, t: 'Ліфт і камери' } : { n: 3, t: i.name };
+/* призначення інвертора за назвою: «опалення + вода» — підпис «Вода та опалення» (так просив користувач); «Інвертор N.N» — ліфт і відеоспостереження */
+const role = i => /опален|вода/i.test(i.name) ? { n: 1, t: 'Вода та опалення' } : /інвертор\s*\d/i.test(i.name) ? { n: 2, t: 'Ліфт і камери' } : { n: 3, t: i.name };
 const svg = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 
 const pad = n => String(n).padStart(2, '0');
