@@ -371,7 +371,7 @@ function renderDtek() {
     const bars = sl.map(z => `<i class="so" style="left:${pc(z.start)};width:calc(${pc(z.end)} - ${pc(z.start)})"></i>`).join('');
     const ticks = [3, 6, 9, 12, 15, 18, 21].map(hh => `<i class="tk" style="left:${pc(hh * 60)}"></i>`).join('');
     const live = nowMin >= 0 && nowMin < 1440;
-    h += `<div class="strip" role="img" aria-label="${esc(sl.length ? 'Відключення: ' + sl.map(z => mm(z.start) + '–' + mm(z.end)).join(', ') : 'Відключень не заплановано')}">${bars}${ticks}${live ? `<i class="past" style="width:${pc(nowMin)}"></i><i class="nowl" style="left:${pc(nowMin)}"></i>` : ''}</div>
+    h += `<div class="stripw${live ? ' live' : ''}"><div class="strip" role="img" aria-label="${esc(sl.length ? 'Відключення: ' + sl.map(z => mm(z.start) + '–' + mm(z.end)).join(', ') : 'Відключень не заплановано')}">${bars}${ticks}${live ? `<i class="past" style="width:${pc(nowMin)}"></i>` : ''}</div>${live ? `<i class="nowl" style="left:${pc(nowMin)}"><b${nowMin < 90 ? ' style="transform:translateX(-12%)"' : nowMin > 1350 ? ' style="transform:translateX(-88%)"' : ''}>${hm(now)}</b></i>` : ''}</div>
       <div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>`;
     /* погодинна таблиця як у ДТЕК: дві колонки 00–12 і 12–24, половинки годин */
     const cov = (a0, a1) => sl.some(z => z.start < a1 && z.end > a0);
