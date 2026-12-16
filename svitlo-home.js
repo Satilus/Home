@@ -145,7 +145,7 @@
       out += `<div class="box stc hm-apt" style="--c:${col}">
         <div class="st-top"><i></i>Квартира</div>
         <h2>${st[1]}</h2>
-        ${apt.online && on ? `<div class="st"><b>${esc(W(p))}</b> споживає квартира${v != null ? ' · ' + nf(v, 0) + ' В' : ''}</div>` : ''}
+        ${apt.online && on ? `<div class="hm-pow"><b>${esc(W(p))}</b><span>споживає квартира${v != null ? '<br>' + nf(v, 0) + ' В' : ''}</span></div>` : ''}
         ${ind(st[0], null, st[1])}
         <div class="hm-netsrc">${net ? 'Мережа — за реле «' + esc(net.name) + '»' : 'Мережа — за станом секції в OkLand'}</div>
       </div>`;
