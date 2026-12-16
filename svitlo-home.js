@@ -154,7 +154,7 @@
       if (d.type === 'hub' && d.online) continue;
       if (!d.online) warn.push(`«${d.name}» не на зв'язку`);
       if (isNum(d.v.battery_percentage) && d.v.battery_percentage <= 20) warn.push(`«${d.name}»: батарейки ${d.v.battery_percentage}% — час замінити`);
-      if (d.type === 'trv' && d.v.fault && d.v.fault !== 0) warn.push(`«${d.name}» повідомляє помилку ${(d.v.fault_labels || [d.v.fault]).join(', ')} — глянь на екран термоголовки`);
+      /* fault термоголовок («battery_temp_fault») не показуємо: прошивка тримає його постійно, на екранах помилок немає (16.12.2026) */
     }
     if (warn.length) out += `<h2 class="sec">Увага</h2><div class="box hm-warn">${warn.map(w => `<p>${esc(w)}</p>`).join('')}</div>`;
     const lows = D.filter(d => isNum(d.v.battery_percentage)).map(d => `${d.room || d.name} ${d.v.battery_percentage}%`);
