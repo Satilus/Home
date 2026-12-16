@@ -46,6 +46,10 @@
     inv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 9c1.3-1.6 2.7-1.6 4 0s2.7 1.6 4 0M8 15h8"/></svg>',
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>',
     drop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg>',
+    radiator: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7.5 6v12M12 6v12M16.5 6v12M6 18v2M18 18v2"/></svg>',
+    floor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 20.5h19"/><path d="M6.5 16.5c-2.2-2 2.2-4 0-6.5s2.2-4 0-6.5M12 16.5c-2.2-2 2.2-4 0-6.5s2.2-4 0-6.5M17.5 16.5c-2.2-2 2.2-4 0-6.5s2.2-4 0-6.5"/></svg>',
+    sensor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M9 9v7"/><path d="M18 4s3 3.3 3 5.5a3 3 0 0 1-6 0C15 7.3 18 4 18 4z"/></svg>',
+    boiler: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="17" rx="3"/><circle cx="12" cy="8.5" r="2.5"/><path d="M12 12.5c-1.2 1.3-1.2 2.7 0 4M9 19.5v2M15 19.5v2"/></svg>',
     therm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 9v7"/></svg>',
     bat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2.5"/><path d="M21 10.5v3"/><path d="M6.5 10v4M9.5 10v4M12.5 10v4"/></svg>'
   };
@@ -139,14 +143,14 @@
     if (apt) {
       const v = volts(apt), on = apt.online && v != null && v > 100 && apt.v.switch_1 !== false;
       const city = net && net.online ? (volts(net) || 0) > 100 : kind === 'on' ? true : kind === 'unk' ? null : false;
-      const st = !apt.online ? ['unk', 'Немає зв\'язку з реле'] : !on ? ['off', 'Світла немає'] : city === false ? ['inv', 'Від інвертора'] : ['on', city ? 'Від мережі' : 'Світло є'];
+      const st = !apt.online ? ['unk', 'Немає зв\'язку з реле'] : !on ? ['off', 'Світла немає'] : city === false ? ['inv', 'Світло є', 'від інвертора'] : ['on', 'Світло є', city ? 'від мережі' : ''];
       const p = watts(apt);
       const col = { on: 'var(--on)', inv: 'var(--bat)', off: 'var(--off)', unk: 'var(--unk)' }[st[0]];
       out += `<div class="box stc hm-apt" style="--c:${col}">
         <div class="st-top"><i></i>Квартира</div>
-        <h2>${st[1]}</h2>
+        <h2>${st[1]}${st[2] ? ` <em>${st[2]}</em>` : ''}</h2>
         ${apt.online && on ? `<div class="hm-pow"><b>${esc(W(p))}</b><span>споживає квартира${v != null ? '<br>' + nf(v, 0) + ' В' : ''}</span></div>` : ''}
-        ${ind(st[0], null, st[1])}
+        ${ind(st[0], null, st[1] + (st[2] ? ' ' + st[2] : ''))}
         <div class="hm-netsrc">${net ? 'Мережа — за реле «' + esc(net.name) + '»' : 'Мережа — за станом секції в OkLand'}</div>
       </div>`;
     }
@@ -155,7 +159,7 @@
     if (boil) {
       const p = watts(boil), onb = boil.v.switch_1 === true || boil.v.switch === true;
       const st = !boil.online ? 'немає зв\'язку' : !onb ? 'вимкнено' : p != null && p > 5 ? 'гріє · ' + W(p) : 'увімкнено · не гріє';
-      out += `<h2 class="sec">Бойлер</h2><div class="ilist"><div class="irow" style="--bc:${!boil.online ? 'var(--unk)' : onb && p > 5 ? 'var(--bat)' : onb ? 'var(--on)' : 'var(--unk)'}"><span class="ic">${ICON.drop}</span><div class="bd"><b>${esc(boil.name)}</b><small>${esc(st)}</small></div><div class="hv">${onb && boil.online ? 'Увімк.' : 'Вимк.'}</div></div></div>`;
+      out += `<h2 class="sec">Бойлер</h2><div class="ilist"><div class="irow" style="--bc:${!boil.online ? 'var(--unk)' : onb && p > 5 ? 'var(--bat)' : onb ? 'var(--on)' : 'var(--unk)'}"><span class="ic">${ICON.boiler}</span><div class="bd"><b>${esc(boil.name)}</b><small>${esc(st)}</small></div><div class="hv">${onb && boil.online ? 'Увімк.' : 'Вимк.'}</div></div></div>`;
     }
     /* кімнати */
     const rooms = new Map();
@@ -170,7 +174,7 @@
         if (trv) parts.push('батарея ' + (trv.v.switch === false ? 'вимк.' : '→ ' + deg(tC(trv.v.temp_set))));
         if (sen && isNum(sen.v.va_humidity)) parts.push('вологість ' + sen.v.va_humidity + '%');
         const heat = (fl && fl.v.switch) || (trv && trv.v.switch !== false);
-        return `<div class="irow" style="--bc:${heat ? 'var(--bat)' : 'var(--tint)'}"><span class="ic">${ICON.therm}</span><div class="bd"><b>${esc(room)}</b><small>${esc(parts.join(' · '))}</small></div><div class="hv hm-t">${deg(main)}</div></div>`;
+        return `<div class="irow" style="--bc:${heat ? 'var(--bat)' : 'var(--tint)'}"><span class="ic">${trv ? ICON.radiator : fl ? ICON.floor : ICON.sensor}</span><div class="bd"><b>${esc(room)}</b><small>${esc(parts.join(' · '))}</small></div><div class="hv hm-t">${deg(main)}</div></div>`;
       }).join('');
       out += `<h2 class="sec">Кімнати</h2><div class="ilist hm-list">${rows}</div>`;
     }
