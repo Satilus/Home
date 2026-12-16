@@ -126,6 +126,9 @@
     return { ...dev, type, room };
   }
 
+  const SPLIT = '<!--split-->';
+  let detOpen = false;   // «Докладніше про батарею» лишається відкритим між щохвилинними оновленнями
+  if (typeof document !== 'undefined') document.addEventListener('toggle', e => { if (e.target && e.target.id === 'batDet') detOpen = e.target.open; }, true);
   function realHtml(T, kind) {
     if (!T) return '<div class="box muted">Завантаження даних квартири…</div>';
     if (!T.success) return T.configured === false ? '' : `<div class="box muted">Не вдалося отримати дані Smart Life${T.error ? ': ' + esc(T.error) : ''}.</div>`;
@@ -147,6 +150,7 @@
         <div class="hm-netsrc">${net ? 'Мережа — за реле «' + esc(net.name) + '»' : 'Мережа — за станом секції в OkLand'}</div>
       </div>`;
     }
+    out += SPLIT;   // усе нижче (бойлер, кімнати, попередження) — у самому низу вкладки
     /* бойлер */
     if (boil) {
       const p = watts(boil), onb = boil.v.switch_1 === true || boil.v.switch === true;
@@ -188,33 +192,33 @@
     const real = realHtml(T, kind);
     const d = demo(kind, segs, now);
     const col = d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
-    const mode = { charge: ['Заряджається від мережі', 'var(--on)'], grid: ['Від мережі · батарея повна', 'var(--on)'], battery: ['Дім живиться від батареї', 'var(--bat)'] }[d.mode];
+    const mode = { charge: ['Заряджається', 'var(--on)'], grid: ['Батарея повна', 'var(--on)'], battery: ['Віддає енергію', 'var(--bat)'] }[d.mode];
     const eta = d.batW < 0 ? `вистачить ≈ ${dur(d.remain * d.volt * 0.9 / -d.batW)}` : d.batW > 0 ? `до повного ≈ ${dur((d.full - d.remain) * d.volt / d.batW)}` : 'заряд не змінюється';
     const vmin = Math.min(...d.cells), vmax = Math.max(...d.cells), delta = Math.round((vmax - vmin) * 1000);
-    return real + `
+    const [top, bottom = ''] = real.split(SPLIT);
+    const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+    const chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+    return top + `
     <h2 class="sec">Інвертор і батарея</h2>
-    <div class="demo-note"><b>Демо</b> Так виглядатиме вкладка, коли ESP32 почне передавати дані з батареї. Числа зараз приблизні й узгоджені зі станом світла в секції.</div>
-    <div class="box hm-hero" style="--c:${col}">
-      <div class="hm-g">${ring(d.soc, col)}<div class="hm-pct"><b>${d.soc}<span>%</span></b><small>${r1(d.remain)} з ${d.full} А·год</small></div></div>
-      <div class="hm-mode" style="color:${mode[1]}">${mode[0]}</div>
-      <div class="hm-eta">${eta}</div>
+    <div class="box hm-pw" style="--c:${col}">
+      <div class="pw-top">
+        <div class="pw-ring">${ring(d.soc, col)}<b>${d.soc}%</b></div>
+        <div class="pw-txt"><span class="demo-tag">Демо</span><b style="color:${mode[1]}">${mode[0]}</b><small>${eta}<br>${r1(d.remain)} з ${d.full} А·год</small></div>
+      </div>
+      <div class="pw-flow">${flow(d)}</div>
+      <details id="batDet"${detOpen ? ' open' : ''}><summary>Докладніше про батарею${chev}</summary>
+        <div class="pw-det">
+          ${kv('Напруга', d.volt.toFixed(1) + ' В')}${kv('Струм', (d.amp > 0 ? '+' : '') + d.amp.toFixed(1) + ' А')}${kv('Потужність', (d.batW > 0 ? '+' : '') + Math.round(d.batW) + ' Вт')}${kv('Температура', d.temp + ' °C')}${kv('Цикли заряду', d.cycles)}
+          <div class="pw-h">Комірки</div>
+          <div class="cells">${d.cells.map((v, i) => `<div class="cell${v === vmin ? ' lo' : v === vmax ? ' hi' : ''}"><i style="--h:${Math.max(8, Math.min(100, (v - 3.0) / 0.45 * 100))}%"></i><b>${v.toFixed(3)}</b><small>${i + 1}</small></div>`).join('')}</div>
+          <div class="cdelta">Різниця між комірками <b style="color:${delta <= 30 ? 'var(--on)' : delta <= 80 ? 'var(--bat)' : 'var(--off)'}">${delta} мВ</b> · ${delta <= 30 ? 'збалансовано' : 'BMS вирівнює'}</div>
+          <div class="pw-h">Заряд за добу</div>
+          ${spark(d.soc24, now)}
+          <p class="pw-n">«+» — батарея заряджається, «−» — віддає енергію. Інвертор MUST PV18-3024 VPM (3 кВт, 24 В) · батарея MUST LP16-24100 (LiFePO4 25,6 В 100 А·год, 8 комірок). Поки демо: справжні дані надходитимуть через ESP32.</p>
+        </div>
+      </details>
     </div>
-    <h2 class="sec">Потік енергії</h2>
-    <div class="box">${flow(d)}</div>
-    <h2 class="sec">Батарея</h2>
-    <div class="ilist hm-list">
-      ${[['Напруга', d.volt.toFixed(1) + ' В'], ['Струм', (d.amp > 0 ? '+' : '') + d.amp.toFixed(1) + ' А'], ['Потужність', (d.batW > 0 ? '+' : '') + Math.round(d.batW) + ' Вт'], ['Температура', d.temp + ' °C'], ['Цикли заряду', d.cycles]]
-        .map(([k, v]) => `<div class="irow"><div class="bd"><b>${k}</b></div><div class="hv">${v}</div></div>`).join('')}
-    </div>
-    <p class="note">Знак «+» — батарея заряджається, «−» — віддає енергію.</p>
-    <h2 class="sec">Комірки</h2>
-    <div class="box">
-      <div class="cells">${d.cells.map((v, i) => `<div class="cell${v === vmin ? ' lo' : v === vmax ? ' hi' : ''}"><i style="--h:${Math.max(8, Math.min(100, (v - 3.0) / 0.45 * 100))}%"></i><b>${v.toFixed(3)}</b><small>${i + 1}</small></div>`).join('')}</div>
-      <div class="cdelta">Різниця між комірками <b style="color:${delta <= 30 ? 'var(--on)' : delta <= 80 ? 'var(--bat)' : 'var(--off)'}">${delta} мВ</b> · ${delta <= 30 ? 'збалансовано' : 'BMS вирівнює'}</div>
-    </div>
-    <h2 class="sec">Заряд за добу</h2>
-    <div class="box">${spark(d.soc24, now)}</div>
-    <p class="note">Інвертор MUST PV18-3024 VPM (3 кВт, 24 В) · батарея MUST LP16-24100 (LiFePO4 25,6 В 100 А·год, 8 комірок). Дані надходитимуть через ESP32 по RS485 або Bluetooth.</p>`;
+    ` + bottom;
   }
 
   window.SvitloHome = { html, demo, parse, realHtml, ind };

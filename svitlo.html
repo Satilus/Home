@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<script src="shared.js?v=75"></script>
+<script src="shared.js?v=76"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -202,6 +202,21 @@ h2.sec{font-size:22px;font-weight:700;letter-spacing:-.01em;margin:28px 4px 10px
 .hm-netsrc{font-size:12px;color:var(--muted);margin-top:8px}
 .hm-list .hm-t{font-size:22px;font-weight:600;color:var(--ink)}
 .hm-warn p{margin:0;font-size:15px;line-height:1.35}.hm-warn p + p{margin-top:8px;padding-top:8px;border-top:.5px solid var(--sep)}
+.hm-pw{padding:16px 16px 0}
+.pw-top{display:flex;align-items:center;gap:14px}
+.pw-ring{position:relative;flex:none;width:72px;height:72px}.pw-ring .hm-ring{width:100%;height:100%}
+.pw-ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.pw-txt{min-width:0;display:flex;flex-direction:column;gap:2px}.pw-txt b{font-size:20px;font-weight:700;letter-spacing:-.01em}.pw-txt small{font-size:13px;color:var(--muted)}
+.demo-tag{align-self:flex-start;padding:1px 7px;border-radius:999px;background:var(--tint);color:#fff;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.pw-flow{margin-top:16px}
+#batDet{margin:14px -16px 0;border-top:.5px solid var(--sep)}
+#batDet summary{list-style:none;display:flex;align-items:center;justify-content:space-between;min-height:50px;padding:0 16px;color:var(--tint);cursor:pointer;-webkit-tap-highlight-color:transparent}
+#batDet summary::-webkit-details-marker{display:none}
+#batDet summary svg{width:16px;height:16px;transition:transform .25s}#batDet[open] summary svg{transform:rotate(90deg)}
+.pw-det{padding:0 16px 16px}
+.kv{display:flex;justify-content:space-between;align-items:center;min-height:44px;border-top:.5px solid var(--sep);font-variant-numeric:tabular-nums}.kv:first-child{border-top:0}.kv b{font-weight:400;color:var(--muted)}
+.pw-h{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;margin:18px 0 10px}
+.pw-n{font-size:12px;color:var(--muted);margin:12px 0 0;line-height:1.4}
 .hm-hero{display:flex;flex-direction:column;align-items:center;padding:20px 16px 18px}
 .hm-g{position:relative;width:176px;height:176px}
 .hm-ring{width:100%;height:100%;transform:rotate(-90deg)}
@@ -296,7 +311,7 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=75">
+<link rel="stylesheet" href="glass.css?v=76">
 <style>
 /* акцент — системний синій: червоний у застосунку означає «немає живлення», тож кнопки й вибір не мають бути червоними (Apple HIG) */
 :root,:root[data-theme]{--tint:#007AFF}
@@ -309,7 +324,7 @@ body::before{display:none!important}
 #app .seg{background:var(--fill)!important;border:0!important;box-shadow:none!important}
 .irow{position:relative}.irow + .irow{border-top:0!important}.irow + .irow::before{content:"";position:absolute;left:44px;right:0;top:0;border-top:.5px solid var(--sep)}
 </style>
-<script src="motion.js?v=75" defer></script>
+<script src="motion.js?v=76" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -325,8 +340,8 @@ body::before{display:none!important}
   <button data-tab="dtek" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17h2"/></svg>Графік</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=75"></script>
-<script src="svitlo-home.js?v=75"></script>
-<script src="svitlo.js?v=75"></script>
+<script src="svitlo-core.js?v=76"></script>
+<script src="svitlo-home.js?v=76"></script>
+<script src="svitlo.js?v=76"></script>
 </body>
 </html>
