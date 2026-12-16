@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<script src="shared.js?v=67"></script>
+<script src="shared.js?v=68"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -32,7 +32,7 @@ header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;
 header > div:first-child{flex:1;min-width:0}
 .subttl{font-size:15px;font-weight:500;color:var(--muted);margin-top:2px}
 .navback{display:inline-flex;align-items:center;gap:2px;border:0;background:transparent;color:var(--tint);font-size:17px;font-weight:500;padding:8px 8px 8px 0;margin:-8px 0 2px -6px;min-height:44px}
-h1{margin:0;font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+h1{margin:0;font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .iconbtn{width:44px;height:44px;border:0;background:transparent;color:var(--tint);display:inline-flex;align-items:center;justify-content:center;border-radius:22px}
 .iconbtn.spin svg{animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 h2.sec{font-size:22px;font-weight:700;letter-spacing:-.01em;margin:28px 4px 10px}
@@ -293,32 +293,31 @@ select{font:inherit;font-size:15px;border:0;border-radius:10px;background:var(--
 .skel{border-radius:22px;height:300px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--fill),var(--card));background-size:200% 100%;animation:sk 1.2s ease infinite}@keyframes sk{to{background-position:-200% 0}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card)}
 </style>
-<link rel="stylesheet" href="glass.css?v=67">
+<link rel="stylesheet" href="glass.css?v=68">
 <style>
 /* акцент — системний синій: червоний у застосунку означає «немає живлення», тож кнопки й вибір не мають бути червоними (Apple HIG) */
 :root,:root[data-theme]{--tint:#007AFF}
 @media (prefers-color-scheme:dark){:root,:root[data-theme]{--tint:#0A84FF}}
 html.svone .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
 </style>
-<script src="motion.js?v=67" defer></script>
+<script src="motion.js?v=68" defer></script>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div><button class="navback" id="backBtn" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span id="backLbl">Назад</span></button><h1 id="ttl">Моніторинг</h1><div class="subttl" id="place">ЖК Окланд</div></div>
+    <div><button class="navback" id="backBtn" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span id="backLbl">Назад</span></button><h1 id="ttl">Дім</h1><div class="subttl" id="place">ЖК Окланд</div></div>
     <div><button class="iconbtn" id="settingsBtn" aria-label="Налаштування"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
   </header>
   <div id="app" aria-live="polite"><div class="skel"></div><div class="skel"></div></div>
 </div>
 <div class="tabbar" id="tabs"><nav aria-label="Розділ">
-  <button data-tab="now" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Моніторинг</button>
-  <button data-tab="hist" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg>Історія</button>
+  <button data-tab="home" aria-pressed="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>Дім</button>
+  <button data-tab="now" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Моніторинг</button>
   <button data-tab="dtek" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17h2"/></svg>Графік</button>
-  <button data-tab="home" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>Дім</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=67"></script>
-<script src="svitlo-home.js?v=67"></script>
-<script src="svitlo.js?v=67"></script>
+<script src="svitlo-core.js?v=68"></script>
+<script src="svitlo-home.js?v=68"></script>
+<script src="svitlo.js?v=68"></script>
 </body>
 </html>

@@ -39,7 +39,7 @@ let dday = 'today', prevTab = 'now';
 let dhist = cache.get('dtekhist'), dhistAt = 0;   // збережені графіки ДТЕК минулих днів (для «Графік проти факту»)
 async function loadDhist() {
   if (Date.now() - dhistAt < 10 * 60e3) return; dhistAt = Date.now();
-  try { const r = await fetch(LIVE + '/dtekhist', { cache: 'no-store' }); const j = await r.json(); if (j && j.success) { dhist = j.days || {}; cache.set('dtekhist', dhist); if (tab === 'hist') render(); } } catch (e) {}
+  try { const r = await fetch(LIVE + '/dtekhist', { cache: 'no-store' }); const j = await r.json(); if (j && j.success) { dhist = j.days || {}; cache.set('dtekhist', dhist); if (tab === 'now') render(); } } catch (e) {}
 }
 /* графіки → абсолютні проміжки: planned (відключення, суміжні через північ склеєно), covered (дні з чинним графіком; екстрені — ні) */
 function planOf() {
@@ -54,7 +54,7 @@ function planOf() {
   return { planned, covered, first };
 }
 const shiftTxt = m => m == null ? '—' : m === 0 ? 'вчасно' : (m > 0 ? '+' : '−') + Math.abs(m) + ' хв';
-let tab = (() => { try { return sessionStorage.getItem('svitlo.tab') || 'now'; } catch (e) { return 'now'; } })(), dtekData = cache.get('dtek');
+let tab = (() => { try { const t = sessionStorage.getItem('svitlo.tab'); return t === 'hist' ? 'now' : t || 'home'; } catch (e) { return 'home'; } })(), dtekData = cache.get('dtek');
 
 /* відповідь OkLand → той самий формат, що й status.json зі збирача (.github/scripts/svitlo.mjs) */
 const grpOf = (g, st) => st === 'grid' || st === 'charging' ? 'on' : st === 'battery' || st === 'off' ? 'off' : g;
@@ -205,12 +205,20 @@ function renderSettings() {
   clearInterval(tick);
 }
 
-const TTL = { now: 'Моніторинг', hist: 'Історія', dtek: 'Графік', home: 'Дім', settings: 'Налаштування' };
+const TTL = { home: 'Дім', now: 'Моніторинг 3 секції', dtek: 'Графік ДТЕК', settings: 'Налаштування' };
+const SHORT = { home: 'Дім', now: 'Моніторинг', dtek: 'Графік' };   // підписи вкладок і кнопки «назад»
+/* великий заголовок — завжди в один рядок: довгий («Моніторинг 3 секції») трохи зменшується, щоб не переносився */
+function fitTitle() {
+  const h = $('#ttl'); if (!h) return; h.style.fontSize = '';
+  for (let f = 34; f >= 22 && h.scrollWidth > h.clientWidth + 1; f -= 1) h.style.fontSize = f + 'px';
+}
+addEventListener('resize', () => fitTitle());
+
 function render() {
   const inSet = tab === 'settings';
   $('#tabs').hidden = inSet; $('#settingsBtn').hidden = inSet; $('#backBtn').hidden = !inSet; $('#place').hidden = inSet;
-  $('#ttl').textContent = TTL[tab] || 'Світло';
-  if (inSet) { $('#backLbl').textContent = TTL[prevTab] || 'Назад'; document.documentElement.classList.remove('svone'); renderSettings(); return; }
+  $('#ttl').textContent = TTL[tab] || 'Світло'; fitTitle();
+  if (inSet) { $('#backLbl').textContent = SHORT[prevTab] || 'Назад'; document.documentElement.classList.remove('svone'); renderSettings(); return; }
   document.querySelectorAll('#tabs [data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
   if (tab === 'dtek') { renderDtek(); return; }
   const c = cfg(), secs = (status && status.sections) || [];
@@ -252,8 +260,8 @@ function render() {
     ${status.error && status.errorAt > (status.fetched || 0) ? `<div class="warn">Кабінет OkLand не відповідає (${esc(status.error)})</div>` : ''}
   </div>`;
 
-  if (tab === 'hist') {
-    /* статистика й графік */
+  if (tab === 'now') {
+    /* під поточним станом — колишня вкладка «Історія»: статистика й графік */
     const now = Date.now(), from = dayStart(now) - (range - 1) * 864e5;
     const ev = eventsOf(s.id), stt = SC.stats(ev, from, now), offMs = stt.offMs, longest = stt.longest, pl = planOf();
     if (!dhist) loadDhist();
@@ -302,7 +310,7 @@ function render() {
 
   }
   $('#app').innerHTML = h;
-  document.documentElement.classList.toggle('svone', tab === 'now');
+  document.documentElement.classList.remove('svone');
   clearInterval(tick);
   tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); const ld = $('#liveDur'); if (ld && recent.length) { const p = recent[0]; ld.textContent = (p.exact ? '' : '≥ ') + dur(Date.now() - p.s); } }, 30e3);
 }
@@ -456,9 +464,9 @@ document.addEventListener('click', async e => {
     return;
   }
   if (e.target.closest('#settingsBtn')) { prevTab = tab; tab = 'settings'; window.TyuSound && TyuSound.play('tick'); render(); scrollTo({ top: 0 }); return; }
-  if (e.target.closest('#backBtn')) { tab = prevTab || 'now'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
+  if (e.target.closest('#backBtn')) { tab = prevTab || 'home'; render(); if (tab === 'dtek') loadDtek(); scrollTo({ top: 0 }); return; }
   const dd = e.target.closest('[data-dday]'); if (dd) { dday = dd.dataset.dday; window.TyuSound && TyuSound.play('tick'); renderDtek(); return; }
-  const tb = e.target.closest('#tabs [data-tab]'); if (tb) { tab = tb.dataset.tab; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); clearInterval(tick); render(); if (tab === 'dtek') loadDtek(); if (tab === 'hist') loadDhist(); if (tab === 'home') loadTuya(); return; }
+  const tb = e.target.closest('#tabs [data-tab]'); if (tb) { tab = tb.dataset.tab; try { sessionStorage.setItem('svitlo.tab', tab); } catch (_) {} window.TyuSound && TyuSound.play('tick'); clearInterval(tick); render(); if (tab === 'dtek') loadDtek(); if (tab === 'now') loadDhist(); if (tab === 'home') loadTuya(); return; }
   const r = e.target.closest('[data-range]'); if (r) { range = Number(r.dataset.range); window.TyuSound && TyuSound.play('tick'); render(); return; }
   const rb = e.target.closest('#refreshBig'); if (rb) {
     if (rb.classList.contains('spin')) return;
