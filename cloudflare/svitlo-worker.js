@@ -44,7 +44,7 @@ export default {
       if (req.method === 'GET' && path === '/dtek') return await dtek(env, ctx, cors, new URL(req.url).searchParams.has('fresh') && !(await auth(req, env)));
       if (req.method === 'GET' && path === '/vapid') return json({ pub: (await vapidKeys(env)).pub }, 200, cors);
       /* ESP32 біля інвертора надсилає дані батареї — лише з окремим ключем ESP_KEY (він нічого іншого не відкриває) */
-      if (req.method === 'POST' && path === '/home/bat') { const no = await auth(req, env, 'ESP_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); return await batPost(req, env, cors); }
+      if (req.method === 'POST' && path === '/home/bat') { const no = await auth(req, env, 'ESP_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); return await batPost(req, env, cors, ctx); }
       /* усе про квартиру й підписки — лише з ключем CTRL_KEY (X-Key) */
       const PRIV = (req.method === 'POST' && (path === '/subscribe' || path === '/tuya/cmd')) || (req.method === 'GET' && (path === '/tuya' || path === '/pushlog' || path === '/subs' || path === '/home/widget')) || path === '/home/cfg';
       if (PRIV) { const no = await auth(req, env); if (no) return json({ success: false, configured: !!(env.TUYA_ID && env.TUYA_SECRET), locked: true, error: no.error }, no.status, cors); }
@@ -527,17 +527,20 @@ export function boilerLine(b, src, offd = [], back = []) {
   const p = b.v.cur_power || 0;
   return p > 50 ? (src === 'inv' ? 'Бойлер гріє від інвертора (' + W(p) + ') — батарея сяде швидше ⚠️' : 'Бойлер уже гріє водичку 🛁') : 'Водичка в бойлері вже гаряча 🛁';
 }
-export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd) {
+export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, batIn) {
   if (!devsIn && (!env.TUYA_ID || !env.TUYA_SECRET)) return null;
   const devs = devsIn || (await getHome(env, true)).devs;
   const H = (await env.SV.get('home', { type: 'json' })) || {}, before = JSON.stringify(H), msgs = [];
   H.off ||= {}; H.low ||= {}; H.ecoOff ||= [];
   const raw = steadySrc(homeSrc(devs), H), apt = devs.find(d => kindOf(d) === 'apt');
   const boil = devs.find(d => kindOf(d) === 'boiler');
-  /* зміна джерела — лише після двох однакових замірів поспіль (≈ 3 хв): одне хибне значення не вимкне бойлер і не дасть пуша */
+  /* зміна джерела — лише після двох однакових замірів поспіль (≈ 3 хв): одне хибне значення не вимкне бойлер і не дасть пуша.
+     Якщо ж свіжі дані домашньої батареї (ESP32) кажуть те саме — розряд, коли реле показують інвертор, чи заряд/спокій, коли мережу, — досить одного заміру */
   let go = false, at = now;
   if (raw && raw !== 'unk' && raw !== H.src) {
+    const bat = batIn !== undefined ? batIn : await getBat(env).catch(() => null);
     if (!H.src) go = true;
+    else if (batAgrees(raw, bat, now)) go = true;
     else if (H.pend && H.pend.src === raw) { go = true; at = H.pend.t; }
     else H.pend = { src: raw, t: now };
   }
@@ -630,13 +633,18 @@ export function batWarn(st) {
   for (let i = 0; i < (nt || 0) && 4 + nc + i < B.length; i++) if (B[4 + nc + i]) out.push(`Датчик температури ${i + 1}: ${lim(B[4 + nc + i])}`);
   return out;
 }
-async function batPost(req, env, cors, now = Date.now()) {
+async function batPost(req, env, cors, ctx, now = Date.now()) {
   const b = batShape(await req.json().catch(() => null), now);
   if (!b) return json({ success: false, error: 'неправильні дані' }, 400, cors);
   const prev = BAT || await getBat(env).catch(() => null) || {};
   let soc24 = (prev.soc24 || []).filter(p => now - p[0] < 864e5);
   if (!soc24.length || now - soc24[soc24.length - 1][0] >= BAT_STEP) soc24 = [...soc24, [now, b.soc]];
   BAT = { ...b, soc24, kvAt: prev.kvAt || 0 };
+  if (batFlip(prev, b) && now - KICK > 6e4 && Math.floor(now / 6e4) % 3 !== 0 && env.SV && ctx) { KICK = now; ctx.waitUntil((async () => {
+    await homeTick(env, Date.now(), undefined, tuyaCmd, BAT).catch(() => {});
+    await new Promise(r => setTimeout(r, 20e3));   // реле в хмарі Tuya могло ще не оновитись — ще одна спроба за 20 с
+    await homeTick(env, Date.now(), undefined, tuyaCmd, BAT).catch(() => {});
+  })()); }
   if (env.SV && now - BAT.kvAt >= BAT_KV) { BAT.kvAt = now; await env.SV.put('bat', JSON.stringify(BAT)).catch(() => { BAT.kvAt = prev.kvAt || 0; }); }
   if (typeof caches !== 'undefined') await caches.default.put(BAT_CACHE, new Response(JSON.stringify(BAT), { headers: { 'Cache-Control': 'max-age=600' } })).catch(() => {});
   return json({ success: true }, 200, cors);
@@ -649,3 +657,12 @@ export async function getBat(env) {
   if (best && (!BAT || best.at > BAT.at)) BAT = best;
   return best;
 }
+
+/* друга думка для зміни джерела: батарея розряджається (> 1 А) — квартира на інверторі; не розряджається — мережа є. Лише дані за останні 3 хв */
+export function batAgrees(src, bat, now = Date.now()) {
+  if (!bat || typeof bat.a !== 'number' || !bat.at || now - bat.at > 3 * 6e4 || now - bat.at < -6e4) return false;
+  return src === 'inv' ? bat.a < -1 : src === 'grid' ? bat.a > -0.5 : false;
+}
+/* батарея перейшла із заряду на розряд чи навпаки — позачергова перевірка реле (не частіше разу на хвилину й не в хвилину планової перевірки) */
+export const batFlip = (prev, b) => !!(prev && typeof prev.a === 'number' && b.at - prev.at < 5 * 6e4 && ((prev.a > -0.5 && b.a < -1) || (prev.a < -1 && b.a > -0.5)));
+let KICK = 0;

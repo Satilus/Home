@@ -292,6 +292,24 @@ await (async () => {
   n++; console.log('✓ «Дім»: картка батареї зі справжніх даних ESP32');
 }
 
+{ /* швидкий пуш: батарея (ESP32) підтверджує зміну з першого заміру; без неї — як раніше, два заміри */
+  const { homeTick, batAgrees, batFlip } = await import('../../cloudflare/svitlo-worker.js');
+  const T0 = Date.parse('2026-12-10T12:00:00+02:00');
+  const dv = (city) => [{ name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 2280, switch_1: true, cur_power: 300 }, u: {} }, { name: 'Мережа', cat: 'zndb', online: true, v: { cur_voltage: city ? 2290 : 0 }, u: {} }];
+  const mkEnv = () => { const kv = { home: JSON.stringify({ src: 'grid', srcAt: T0 - 36e5 }), push: JSON.stringify({ subs: [] }) }; return { kv, env: { SV: { get: async (k, o) => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } } }; };
+  const a = mkEnv(); await homeTick(a.env, T0, dv(false), async () => {}, { at: T0 - 20e3, a: -12 });
+  assert.equal(JSON.parse(a.kv.home).src, 'inv', 'батарея розряджається — зміна з першого заміру');
+  const b = mkEnv(); await homeTick(b.env, T0, dv(false), async () => {}, { at: T0 - 20e3, a: 2.5 });
+  assert.equal(JSON.parse(b.kv.home).src, 'grid', 'батарея заряджається — реле могло збрехати, чекаємо другого заміру');
+  const c = mkEnv(); await homeTick(c.env, T0, dv(false), async () => {}, { at: T0 - 10 * 6e4, a: -12 });
+  assert.equal(JSON.parse(c.kv.home).src, 'grid', 'застарілі дані батареї не рахуються');
+  await homeTick(c.env, T0 + 18e4, dv(false), async () => {}, null);
+  assert.equal(JSON.parse(c.kv.home).src, 'inv', 'без батареї — після двох замірів, як і раніше');
+  assert.ok(batAgrees('grid', { at: T0, a: 0.1 }, T0) && !batAgrees('none', { at: T0, a: -5 }, T0));
+  assert.ok(batFlip({ at: T0, a: 2 }, { at: T0 + 6e4, a: -8 }) && batFlip({ at: T0, a: -8 }, { at: T0 + 6e4, a: 1 }) && !batFlip({ at: T0, a: 2 }, { at: T0 + 6e4, a: 1.5 }));
+  n++; console.log('✓ Швидкий пуш: розряд батареї підтверджує «світло зникло» з першого заміру реле');
+}
+
 test('«Дім»: підлога й батарея однієї кімнати групуються попри відмінки й прийменники', () => {
   globalThis.window = globalThis.window || {}; require('../../svitlo-home.js'); const P = n => window.SvitloHome.parse({ name: n, v: {}, cat: '' });
   const ds = ['Підлога ванна', 'Батарея у ванній', 'Тепла підлога у ванній кімнаті', 'Радіатор на кухні', 'Підлога кухня'].map(P);
