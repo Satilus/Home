@@ -334,6 +334,12 @@ await (async () => {
   assert.equal(applyRelay(tuya, rel, T0).find(d => d.name === 'Квартира').v.cur_power, 340);
   assert.equal(homeSrc(applyRelay(tuya, rel, T0 + 3 * 6e4)), 'grid', 'застарілі виміри — знову Tuya');
   assert.equal(homeSrc(applyRelay([], relShape({ net: { v: 230 }, apt: { v: 229 } }, T0), T0)), 'grid', 'Tuya недоступна — замінники з ESP32');
+  const silent = tuya.map(d => d.name === 'Мережа' ? { ...d, online: false } : d);
+  assert.equal(homeSrc(silent), 'inv', 'лише Tuya: лічильник мовчить — інвертор (як з v88)');
+  assert.equal(homeSrc(applyRelay(silent, relShape({ apt: { v: 229, w: 200 } }, T0), T0)), 'on', 'ESP32 пропустив net — невідомо, не відключення');
+  { const kv2 = { home: JSON.stringify({ src: 'grid', srcAt: T0 - 36e5 }), push: JSON.stringify({ subs: [] }) }, env2 = { SV: { get: async k => kv2[k] ? JSON.parse(kv2[k]) : null, put: async (k, v) => { kv2[k] = v; } } };
+    for (let i = 0; i < 3; i++) await homeTick(env2, T0 + i * 20e3, silent, async () => {}, null, relShape({ apt: { v: 229 } }, T0 + i * 20e3));
+    const h2 = JSON.parse(kv2.home); assert.ok(h2.src === 'grid' && !h2.pend, 'без net — жодного хибного «світло зникло»'); }
   const kv = { home: JSON.stringify({ src: 'grid', srcAt: T0 - 36e5 }), push: JSON.stringify({ subs: [] }) }, env = { SV: { get: async k => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
   await homeTick(env, T0, tuya, async () => {}, null, rel); assert.equal(JSON.parse(kv.home).src, 'grid', 'перший замір — чекаємо другого');
   await homeTick(env, T0 + 10e3, tuya, async () => {}, null, relShape({ net: { v: 0 }, apt: { v: 228 } }, T0 + 10e3));

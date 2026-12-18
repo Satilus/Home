@@ -715,6 +715,9 @@ export function applyRelay(devs, rel, now = Date.now()) {
     if (kind === 'apt') { if (part.v > 100) d.v.switch_1 = true; if (part.w != null) { d.v.cur_power = part.w; d.u.cur_power = 'W'; } }
   };
   put('apt', rel.apt, 'Квартира', 'cz'); put('net', rel.net, 'Мережа', 'zndb');
+  /* ESP32 шле net.v = 0 лише коли реле «Мережа» мовчить І батарея розряджається; мовчить без розряду — net пропускає.
+     Отже, відсутність net — «невідомо», а не відключення: реле «Мережа», що в Tuya не на зв'язку, не рахуємо як «інвертор» (→ on, steadySrc тримає попереднє джерело) */
+  if (!rel.net && rel.apt) { const n = out.find(x => kindOf(x) === 'net'); if (n && !n.online) { n.online = true; n.v = { ...n.v }; delete n.v.cur_voltage; delete n.v.phase_a; } }
   return out;
 }
 async function relayPost(req, env, cors, ctx, now = Date.now()) {
@@ -722,7 +725,7 @@ async function relayPost(req, env, cors, ctx, now = Date.now()) {
   if (!r) return json({ success: false, error: 'неправильні дані' }, 400, cors);
   REL = r;
   if (typeof caches !== 'undefined') await caches.default.put(REL_CACHE, new Response(JSON.stringify(r), { headers: { 'Cache-Control': 'max-age=300' } })).catch(() => {});
-  const src = homeSrc(applyRelay(HOME ? HOME.devs : [], r, now));
+  const src = steadySrc(homeSrc(applyRelay(HOME ? HOME.devs : [], r, now)), { src: REL_SRC });
   if (env.SV && ctx && src && src !== 'unk' && src !== REL_SRC && now - REL_KICK > 5e3) {
     REL_KICK = now;
     ctx.waitUntil(homeTick(env, now, undefined, tuyaCmd, undefined, r).then(x => { if (x && x.src) REL_SRC = x.src; }).catch(() => {}));
