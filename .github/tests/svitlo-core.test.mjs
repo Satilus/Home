@@ -257,6 +257,41 @@ await (async () => {
   n++; console.log('✓ Безпека: квартира й підписки лише з ключем, ліміт спроб вгадування');
 }
 
+{ /* домашня батарея від ESP32: лише з ESP_KEY, ключ ESP не відкриває квартиру, KV — не частіше разу на 5 хв */
+  const { batShape, batWarn, widgetShape } = await import('../../cloudflare/svitlo-worker.js');
+  const Wk = (await import('../../cloudflare/svitlo-worker.js')).default;
+  const kv = {}; let puts = 0;
+  const env = { CTRL_KEY: 'correct-long-key-1234567890', ESP_KEY: 'esp-only-key-0987654321', SV: { get: async k => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; puts++; } } };
+  const call = (method, path, key, body) => Wk.fetch(new Request('https://w.test' + path, { method, headers: { 'CF-Connecting-IP': '9.9.9.' + (key || '').length, 'Content-Type': 'application/json', ...(key ? { 'X-Key': key } : {}) }, body: body ? JSON.stringify(body) : undefined }), env, { waitUntil() {} });
+  const real = { v: 27.381, a: 2.56, rem: 89.54, full: 100, cyc: 153, cells: [3.43, 3.42, 3.41, 3.42, 3.43, 3.41, 3.42, 3.42], t: [16.4, 14.2, 13.8], st: '00020800000000000000000300000000040000000006800000' };
+  assert.equal((await call('POST', '/home/bat', '', real)).status, 403, 'без ключа — ні');
+  assert.equal((await call('POST', '/home/bat', env.CTRL_KEY, real)).status, 403, 'ключ керування для ESP не підходить');
+  assert.equal((await call('POST', '/home/cfg', env.ESP_KEY, { eco: true })).status, 403, 'ключ ESP не відкриває квартиру');
+  assert.equal((await call('POST', '/home/bat', env.ESP_KEY, { v: 'x' })).status, 400, 'сміття відкидається');
+  assert.equal((await call('POST', '/home/bat', env.ESP_KEY, real)).status, 200);
+  assert.equal((await call('POST', '/home/bat', env.ESP_KEY, real)).status, 200);
+  assert.equal(puts, 1, 'два знімки поспіль — один запис у KV');
+  const b = JSON.parse(kv.bat);
+  assert.equal(b.soc, 90); assert.equal(b.w, 70); assert.equal(b.cells.length, 8); assert.deepEqual(b.warn, []); assert.equal(b.soc24.length, 1);
+  assert.deepEqual(batWarn('00020800000200000000000300010000'), ['Комірка 3: напруга вище норми', 'Датчик температури 2: нижче норми']);
+  assert.equal(batShape({ v: 99, a: 1, rem: 1, full: 1 }), null, 'неможлива напруга');
+  const now = Date.now();
+  assert.equal(widgetShape([], {}, { soc: 77, at: now - 60e3 }, now).battery, 77, 'віджет бере свіжий заряд');
+  assert.equal(widgetShape([], {}, { soc: 77, at: now - 20 * 60e3 }, now).battery, null, 'застарілий заряд віджет не показує');
+  n++; console.log('✓ Батарея: ESP32 пише лише з ESP_KEY, дані перевіряються, KV не частіше разу на 5 хв');
+}
+{ /* картка «Інвертор і батарея» на справжніх даних: без «Демо», з комірками; без даних — підказка */
+  globalThis.window = globalThis.window || {}; require('../../svitlo-home.js');
+  const now = Date.now(), bat = { at: now - 30e3, v: 27.38, a: 2.5, w: 68, soc: 90, rem: 89.6, full: 100, cyc: 153, cells: [3.4, 3.41, 3.42, 3.4, 3.41, 3.42, 3.4, 3.41], temps: [13, 16], warn: [], soc24: [[now - 36e5, 85], [now - 18e5, 88]] };
+  const apt = { name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 230, cur_power: 400, switch_1: true }, u: { cur_voltage: 'V' } };
+  const h = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: bat });
+  assert.ok(h.includes('Заряджається') && h.includes('90%') && !h.includes('>Демо<') && h.includes('3.420'), 'справжні дані без позначки «Демо»');
+  const old = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: { ...bat, at: now - 30 * 60e3 } });
+  assert.ok(old.includes("Немає зв'язку з батареєю"), 'застарілі дані позначено');
+  assert.ok(window.SvitloHome.html('on', [], now, { success: true, devices: [apt] }).includes('hm-pw-soon'), 'без ESP32 — підказка');
+  n++; console.log('✓ «Дім»: картка батареї зі справжніх даних ESP32');
+}
+
 test('«Дім»: підлога й батарея однієї кімнати групуються попри відмінки й прийменники', () => {
   globalThis.window = globalThis.window || {}; require('../../svitlo-home.js'); const P = n => window.SvitloHome.parse({ name: n, v: {}, cat: '' });
   const ds = ['Підлога ванна', 'Батарея у ванній', 'Тепла підлога у ванній кімнаті', 'Радіатор на кухні', 'Підлога кухня'].map(P);

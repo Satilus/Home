@@ -1,6 +1,6 @@
 /* «Тю і де світло?» — вкладка «Дім»: домашній інвертор MUST PV18-3024 VPM (PV1800, 3 кВт / 24 В) і батарея MUST LP16-24100 (LiFePO4 25,6 В 100 А·год).
-   Поки ESP32 не підключено — ДЕМО-дані: правдоподібні значення, узгоджені зі станом світла в секції
-   (світло є → батарея заряджається від мережі; немає → дім живиться від батареї). Справжні дані прийдуть з Worker (/home).
+   Батарея — СПРАВЖНІ дані BMS: ESP32 біля інвертора читає її по RS485 (PYLON) і щохвилини шле у Worker, сторінка бере їх з GET /tuya (T.battery).
+   Інвертор поки не читаємо: потік «Мережа → Дім» оцінюється за реле «Квартира» й «Мережа». demo() лишився для розробки (SHOW_DEMO).
    Над демо — СПРАВЖНІ дані квартири з Tuya / Smart Life (Worker GET /tuya): реле «Квартира» (після АВР: споживання квартири,
    живлення від мережі або інвертора), реле «Мережа» (перед АВР, коли з'явиться; до того — стан секції з OkLand),
    бойлер, тепла підлога, термоголовки й датчики за кімнатами, попередження. Назви пристроїв — «Тип кімната». */
@@ -86,7 +86,7 @@
 
   /* ---------- головний індикатор (спільний для «Моніторингу» і «Дому»): плаский об'ємний прямокутник ----------
      k: on — мережа (зелена смуга з вилкою, пульсує); battery — від батарей секції (форма батареї, жовта заливка за pct, < 20 % червона);
-     inv — квартира від домашнього інвертора, заряд невідомий (батарея з жовтою рамкою); off — порожня батарея з червоною рамкою; unk — сіра смуга */
+     inv — квартира від домашнього інвертора: жовта заливка за зарядом домашньої батареї (ESP32), без заряду — лише жовта рамка; off — порожня батарея з червоною рамкою; unk — сіра смуга */
   const IG = {
     plug: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z" fill="currentColor"/><path d="M12 17v5"/></svg>',
     bolt: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.6 2 5 13.4h6.1L9.9 22 19 10.3h-6.2z"/></svg>',
@@ -99,9 +99,10 @@
     const lab = (ic, t) => `<div class="ind-lab">${ic}<span>${t}</span></div>`;
     const inner = k === 'on' ? lab(IG.plug, 'Мережа')
       : k === 'battery' ? (pct == null ? lab(IG.bolt, 'Від батарей') : `<div class="ind-fill" style="width:max(0px,calc(${pct}% - 8px))"></div>`)
-      : k === 'inv' ? lab(IG.bolt, 'Інвертор') : k === 'off' ? lab(IG.off, 'Немає живлення') : lab(IG.unk, 'Немає даних');
-    return `<div class="ind k-${k}${k === 'battery' && pct != null && pct < 20 ? ' low' : ''} s-${bat ? 'bat' : 'flat'}" role="img" aria-label="${esc((aria || '') + (pct != null ? ', заряд ' + pct + '%' : ''))}">
-      <div class="ind-body">${inner}</div>${bat ? '<div class="ind-nub"></div>' : ''}${k === 'battery' && pct != null ? `<div class="ind-pct">${pct}%</div>` : ''}
+      : k === 'inv' ? (pct == null ? lab(IG.bolt, 'Інвертор') : `<div class="ind-fill" style="width:max(0px,calc(${pct}% - 8px))"></div>`) : k === 'off' ? lab(IG.off, 'Немає живлення') : lab(IG.unk, 'Немає даних');
+    const fill = (k === 'battery' || k === 'inv') && pct != null;
+    return `<div class="ind k-${k}${fill && pct < 20 ? ' low' : ''} s-${bat ? 'bat' : 'flat'}" role="img" aria-label="${esc((aria || '') + (pct != null ? ', заряд ' + pct + '%' : ''))}">
+      <div class="ind-body">${inner}</div>${bat ? '<div class="ind-nub"></div>' : ''}${fill ? `<div class="ind-pct">${pct}%</div>` : ''}
     </div>`;
   }
 
@@ -139,6 +140,19 @@
   }
 
   const SPLIT = '<!--split-->';
+  const BAT_OLD = 10 * 6e4;   // дані батареї старші — ESP32 не на зв'язку
+  const batFresh = (T, now) => !!(T && T.battery && now - T.battery.at < BAT_OLD);
+  /* знімок для картки «Інвертор і батарея» зі справжніх даних BMS; навантаження дому — за реле «Квартира», мережа — за реле «Мережа» або станом секції */
+  function realBat(T, kind, now) {
+    const b = T.battery, D = (T.devices || []).map(parse);
+    const apt = D.find(d => d.type === 'apt'), net = D.find(d => d.type === 'net');
+    const load = apt && apt.online ? watts(apt) || 0 : 0;
+    const city = net ? net.online && (volts(net) || 0) > 100 : kind === 'on';
+    const batW = Math.abs(b.a) < 0.3 ? 0 : b.w;   // струм спокою BMS не рахуємо
+    const mode = batW > 0 ? 'charge' : batW < 0 ? 'battery' : b.soc >= 98 ? 'grid' : 'idle';
+    return { demo: false, at: b.at, soc: b.soc, volt: b.v, amp: b.a, temp: b.temps.length ? Math.max(...b.temps) : null, temps: b.temps, cycles: b.cyc, remain: b.rem, full: b.full,
+      grid: city ? load + Math.max(0, batW) : 0, load, batW, mode, cells: b.cells, soc24: b.soc24 || [], warn: b.warn || [], stale: now - b.at >= BAT_OLD };
+  }
   let detOpen = false; const openRooms = new Set();   // розгорнуті кімнати лишаються розгорнутими між оновленнями   // «Докладніше про батарею» лишається відкритим між щохвилинними оновленнями
   if (typeof document !== 'undefined') document.addEventListener('toggle', e => { const t = e.target; if (!t) return; if (t.id === 'batDet') detOpen = t.open; else if (t.classList && t.classList.contains('room')) { if (t.open) openRooms.add(t.dataset.room); else openRooms.delete(t.dataset.room); } }, true);
   function realHtml(T, kind) {
@@ -161,7 +175,7 @@
         <div class="st-top"><i></i>Квартира</div>
         <h2>${st[1]}${st[2] ? ` <em>${st[2]}</em>` : ''}</h2>
         ${apt.online && on ? `<div class="hm-pow"><b>${esc(W(p))}</b><span>споживає квартира${v != null ? '<br>' + nf(v, 0) + ' В' : ''}</span></div>` : ''}
-        ${ind(st[0], null, st[1] + (st[2] ? ' ' + st[2] : ''))}
+        ${ind(st[0], st[0] === 'inv' && batFresh(T, Date.now()) ? T.battery.soc : null, st[1] + (st[2] ? ' ' + st[2] : ''))}
         <div class="hm-netsrc">${net ? (net.online ? 'Джерело визначає лічильник «' + esc(net.name) + '»' : 'Лічильник «' + esc(net.name) + '» без міста не на зв\'язку') : 'Джерело — за станом секції в OkLand'}</div>
       </div>`;
     }
@@ -227,11 +241,11 @@
       const [top, bottom = ''] = real.split(SPLIT);
       return top + `<h2 class="sec">Інвертор і батарея</h2><div class="box muted hm-pw-soon">Заряд батареї, потоки енергії й комірки з'являться тут, коли до інвертора MUST підключимо ESP32.</div>` + bottom;
     }
-    const d = demo(kind, segs, now);
-    const col = d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
-    const mode = { charge: ['Заряджається', 'var(--on)'], grid: ['Батарея повна', 'var(--on)'], battery: ['Віддає енергію', 'var(--bat)'] }[d.mode];
-    const eta = d.batW < 0 ? `вистачить ≈ ${dur(d.remain * d.volt * 0.9 / -d.batW)}` : d.batW > 0 ? `до повного ≈ ${dur((d.full - d.remain) * d.volt / d.batW)}` : 'заряд не змінюється';
-    const vmin = Math.min(...d.cells), vmax = Math.max(...d.cells), delta = Math.round((vmax - vmin) * 1000);
+    const d = T && T.battery ? realBat(T, kind, now) : demo(kind, segs, now);
+    const col = d.stale ? 'var(--unk)' : d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
+    const mode = d.stale ? ['Немає зв\'язку з батареєю', 'var(--unk)'] : { charge: ['Заряджається', 'var(--on)'], grid: ['Батарея повна', 'var(--on)'], idle: ['Очікує', 'var(--on)'], battery: ['Віддає енергію', 'var(--bat)'] }[d.mode];
+    const eta = d.stale ? `дані на ${hm(d.at)}` : d.batW < 0 ? `вистачить ≈ ${dur(d.remain * d.volt * 0.9 / -d.batW)}` : d.batW > 0 ? `до повного ≈ ${dur((d.full - d.remain) * d.volt / d.batW)}` : 'заряд не змінюється';
+    const vmin = d.cells.length ? Math.min(...d.cells) : 0, vmax = d.cells.length ? Math.max(...d.cells) : 0, delta = Math.round((vmax - vmin) * 1000);
     const [top, bottom = ''] = real.split(SPLIT);
     const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
     const chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
@@ -240,18 +254,18 @@
     <div class="box hm-pw" style="--c:${col}">
       <div class="pw-top">
         <div class="pw-ring">${ring(d.soc, col)}<b>${d.soc}%</b></div>
-        <div class="pw-txt"><span class="demo-tag">Демо</span><b style="color:${mode[1]}">${mode[0]}</b><small>${eta}<br>${r1(d.remain)} з ${d.full} А·год</small></div>
+        <div class="pw-txt">${d.demo ? '<span class="demo-tag">Демо</span>' : ''}<b style="color:${mode[1]}">${mode[0]}</b><small>${eta}<br>${nf(d.remain)} з ${nf(d.full, 0)} А·год</small></div>
       </div>
-      <div class="pw-flow">${flow(d)}</div>
+      ${d.warn && d.warn.length ? `<div class="pw-warn">${d.warn.map(esc).join('<br>')}</div>` : ''}
+      ${d.stale ? '' : `<div class="pw-flow">${flow(d)}</div>`}
       <details id="batDet"${detOpen ? ' open' : ''}><summary>Докладніше про батарею${chev}</summary>
         <div class="pw-det">
-          ${kv('Напруга', d.volt.toFixed(1) + ' В')}${kv('Струм', (d.amp > 0 ? '+' : '') + d.amp.toFixed(1) + ' А')}${kv('Потужність', (d.batW > 0 ? '+' : '') + Math.round(d.batW) + ' Вт')}${kv('Температура', d.temp + ' °C')}${kv('Цикли заряду', d.cycles)}
+          ${kv('Напруга', nf(d.volt, 2) + ' В')}${kv('Струм', (d.amp > 0 ? '+' : '') + nf(d.amp, 1) + ' А')}${kv('Потужність', (d.batW > 0 ? '+' : '') + Math.round(d.batW) + ' Вт')}${d.temp != null ? kv('Температура', (d.temps && d.temps.length > 1 ? nf(Math.min(...d.temps)) + '…' : '') + nf(d.temp) + ' °C') : ''}${d.cycles != null ? kv('Цикли заряду', d.cycles) : ''}
           <div class="pw-h">Комірки</div>
           <div class="cells">${d.cells.map((v, i) => `<div class="cell${v === vmin ? ' lo' : v === vmax ? ' hi' : ''}"><i style="--h:${Math.max(8, Math.min(100, (v - 3.0) / 0.45 * 100))}%"></i><b>${v.toFixed(3)}</b><small>${i + 1}</small></div>`).join('')}</div>
           <div class="cdelta">Різниця між комірками <b style="color:${delta <= 30 ? 'var(--on)' : delta <= 80 ? 'var(--bat)' : 'var(--off)'}">${delta} мВ</b> · ${delta <= 30 ? 'збалансовано' : 'BMS вирівнює'}</div>
-          <div class="pw-h">Заряд за добу</div>
-          ${spark(d.soc24, now)}
-          <p class="pw-n">«+» — батарея заряджається, «−» — віддає енергію. Інвертор MUST PV18-3024 VPM (3 кВт, 24 В) · батарея MUST LP16-24100 (LiFePO4 25,6 В 100 А·год, 8 комірок). Поки демо: справжні дані надходитимуть через ESP32.</p>
+          ${d.soc24 && d.soc24.length > 1 ? `<div class="pw-h">Заряд за добу</div>${spark(d.soc24, now)}` : ''}
+          <p class="pw-n">«+» — батарея заряджається, «−» — віддає енергію. Дані батареї — від її BMS через ESP32${d.demo ? '' : ', оновлено о ' + hm(d.at)}. Мережу й споживання дому видно з реле «Мережа» і «Квартира»: сам інвертор поки не читаємо. Інвертор MUST PV18-3024 VPM (3 кВт, 24 В) · батарея MUST LP16-24100 (LiFePO4 25,6 В 100 А·год, 8 комірок).</p>
         </div>
       </details>
     </div>

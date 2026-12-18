@@ -43,6 +43,8 @@ export default {
       /* ?fresh (без кешу, щоразу до YASNO) — лише з ключем, щоб чужі не смикали сервер ДТЕК */
       if (req.method === 'GET' && path === '/dtek') return await dtek(env, ctx, cors, new URL(req.url).searchParams.has('fresh') && !(await auth(req, env)));
       if (req.method === 'GET' && path === '/vapid') return json({ pub: (await vapidKeys(env)).pub }, 200, cors);
+      /* ESP32 біля інвертора надсилає дані батареї — лише з окремим ключем ESP_KEY (він нічого іншого не відкриває) */
+      if (req.method === 'POST' && path === '/home/bat') { const no = await auth(req, env, 'ESP_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); return await batPost(req, env, cors); }
       /* усе про квартиру й підписки — лише з ключем CTRL_KEY (X-Key) */
       const PRIV = (req.method === 'POST' && (path === '/subscribe' || path === '/tuya/cmd')) || (req.method === 'GET' && (path === '/tuya' || path === '/pushlog' || path === '/subs' || path === '/home/widget')) || path === '/home/cfg';
       if (PRIV) { const no = await auth(req, env); if (no) return json({ success: false, configured: !!(env.TUYA_ID && env.TUYA_SECRET), locked: true, error: no.error }, no.status, cors); }
@@ -405,8 +407,8 @@ async function getHome(env, fresh) {
 async function tuyaDevices(env, ctx, cors) {
   if (!env.TUYA_ID || !env.TUYA_SECRET) return json({ success: false, configured: false }, 200, cors);
   try {
-    const H = await getHome(env);
-    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: H.devs.map(({ id, sc, ...d }) => d) }, 200, cors);   // id і множники назовні не віддаються
+    const [H, bat] = await Promise.all([getHome(env), getBat(env).catch(() => null)]);
+    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: H.devs.map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null }, 200, cors);   // id і множники назовні не віддаються
   } catch (e) {
     TUYA_TOKEN = null;
     return json({ success: false, configured: true, error: String(e.message || e).slice(0, 200) }, 200, cors);
@@ -449,21 +451,21 @@ export function homeSrc(devs) {
 }
 
 /* ---------- керування (лише з ключем CTRL_KEY із секретів Cloudflare) ---------- */
-async function keyOk(req, env) {
+async function keyOk(req, env, name = 'CTRL_KEY') {
   const k = req.headers.get('X-Key') || '';
-  if (!env.CTRL_KEY || !k) return false;
-  const [a, b] = await Promise.all([sha256hex(k), sha256hex(env.CTRL_KEY)]);
+  if (!env[name] || !k) return false;
+  const [a, b] = await Promise.all([sha256hex(k), sha256hex(env[name])]);
   return a === b;
 }
 /* перевірка ключа з лімітом спроб (прив'язка KEYRL у wrangler.toml, 30 одиниць за хвилину з однієї IP):
    кожен запит з ключем — 1 одиниця, неправильний ключ — ще 9, тобто вгадувати можна ≈ 3 рази на хвилину.
    null — пропустити; інакше { status, error } */
-export async function auth(req, env) {
-  if (!env.CTRL_KEY) return { status: 403, error: 'ключ керування не налаштовано' };
+export async function auth(req, env, name = 'CTRL_KEY') {
+  if (!env[name]) return { status: 403, error: 'ключ керування не налаштовано' };
   const ip = req.headers.get('CF-Connecting-IP') || 'none', rl = env.KEYRL;
   if (rl && !(await rl.limit({ key: ip })).success) return { status: 429, error: 'забагато спроб — зачекай хвилину' };
   if (!req.headers.get('X-Key')) return { status: 403, error: 'потрібен ключ керування' };
-  if (await keyOk(req, env)) return null;
+  if (await keyOk(req, env, name)) return null;
   if (rl) await rl.limit({ key: ip, delta: 9 }).catch(() => {});
   return { status: 403, error: 'неправильний ключ' };
 }
@@ -488,20 +490,20 @@ async function tuyaControl(req, env, cors) {
     return json({ success: true }, 200, cors);
   } catch (e) { TUYA_TOKEN = null; return json({ success: false, error: String(e.message || e).slice(0, 200) }, 502, cors); }
 }
-/* коротка зведена відповідь для віджета iPhone: світло в квартирі, бойлер, заряд домашнього акумулятора (поки null — дані дасть ESP32).
+/* коротка зведена відповідь для віджета iPhone: світло в квартирі, бойлер, заряд домашнього акумулятора (від ESP32; null — даних немає або вони старші 10 хв).
    Бере знімок стану з кешу (getHome без fresh), тож ліміт Tuya не витрачає */
-export function widgetShape(devs, H = {}) {
+export function widgetShape(devs, H = {}, bat = null, now = Date.now()) {
   const src = steadySrc(homeSrc(devs), H), b = devs.find(d => kindOf(d) === 'boiler'), apt = devs.find(d => kindOf(d) === 'apt');
   return { success: true, src: src || 'unk', since: H.src === src ? H.srcAt || null : null, eco: !!H.eco,
     w: apt && apt.online && typeof apt.v.cur_power === 'number' ? apt.v.cur_power : null,
     boiler: b ? { online: !!b.online, on: !!b.v.switch_1, w: typeof b.v.cur_power === 'number' ? b.v.cur_power : null, eco: (H.ecoOff || []).includes(b.name), line: boilerLine(b, src, (H.ecoOff || []).includes(b.name) ? [b.name] : []) } : null,
-    battery: null };
+    battery: bat && bat.soc != null && now - bat.at < BAT_OLD ? bat.soc : null };
 }
 async function homeWidget(env, cors) {
   if (!env.TUYA_ID || !env.TUYA_SECRET) return json({ success: false, configured: false }, 200, cors);
   try {
-    const [Hm, H] = await Promise.all([getHome(env), env.SV ? env.SV.get('home', { type: 'json' }) : null]);
-    return json({ ...widgetShape(Hm.devs, H || {}), at: Hm.at }, 200, cors);
+    const [Hm, H, bat] = await Promise.all([getHome(env), env.SV ? env.SV.get('home', { type: 'json' }) : null, getBat(env).catch(() => null)]);
+    return json({ ...widgetShape(Hm.devs, H || {}, bat), at: Hm.at }, 200, cors);
   } catch (e) { TUYA_TOKEN = null; return json({ success: false, error: String(e.message || e).slice(0, 200) }, 200, cors); }
 }
 async function homeCfg(req, env, cors) {
@@ -598,4 +600,52 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd) {
   }
   if (JSON.stringify(H) !== before) await env.SV.put('home', JSON.stringify(H)).catch(() => {});
   return { src, msgs };
+}
+
+/* ---------- домашня батарея MUST LP16-24100: ESP32 біля інвертора читає BMS (RS485, PYLON) і раз на хвилину шле POST /home/bat ----------
+   Останній знімок — у пам'яті ізолята й Cache API; у KV «bat» — не частіше разу на 5 хв (бюджет KV 1000 записів/добу),
+   разом із кривою заряду за добу (точка раз на 15 хв). Дані старші за 10 хв сторінка й віджет вважають застарілими. */
+const BAT_CACHE = new Request('https://cache.local/bat'), BAT_KV = 5 * 6e4, BAT_STEP = 15 * 6e4, BAT_OLD = 10 * 6e4;
+let BAT = null;
+const num = (x, lo, hi) => typeof x === 'number' && isFinite(x) && x >= lo && x <= hi ? x : null;
+/* перевірка й нормалізація того, що надіслав ESP32; null — дані непридатні */
+export function batShape(b, now = Date.now()) {
+  if (!b || typeof b !== 'object') return null;
+  const v = num(b.v, 10, 40), a = num(b.a, -300, 300), rem = num(b.rem, 0, 400), full = num(b.full, 1, 400);
+  if (v == null || a == null || rem == null || full == null) return null;
+  const cells = (Array.isArray(b.cells) ? b.cells : []).slice(0, 16).map(x => num(x, 1, 5)).filter(x => x != null);
+  const temps = (Array.isArray(b.t) ? b.t : []).slice(0, 8).map(x => num(x, -40, 100)).filter(x => x != null);
+  const st = typeof b.st === 'string' && /^[0-9A-F]{0,120}$/i.test(b.st) ? b.st.toUpperCase() : '';
+  return { at: now, v: Math.round(v * 1000) / 1000, a: Math.round(a * 100) / 100, w: Math.round(v * a), soc: Math.max(0, Math.min(100, Math.round(rem / full * 100))),
+    rem: Math.round(rem * 100) / 100, full: Math.round(full * 100) / 100, cyc: num(b.cyc, 0, 1e5), cells, temps, st, warn: batWarn(st) };
+}
+/* попередження з відповіді BMS на «стан» (PYLON 0x44): байт для кожної комірки й датчика температури (0 — норма, 1 — нижче межі, 2 — вище межі).
+   Решту прапорців MUST поки не розшифровано — їх видно сирими (st). */
+export function batWarn(st) {
+  const B = (st.match(/../g) || []).map(h => parseInt(h, 16)), out = [];
+  if (B.length < 4) return out;
+  const nc = B[2], lim = x => x === 1 ? 'нижче норми' : x === 2 ? 'вище норми' : 'помилка';
+  for (let i = 0; i < nc && 3 + i < B.length; i++) if (B[3 + i]) out.push(`Комірка ${i + 1}: напруга ${lim(B[3 + i])}`);
+  const nt = B[3 + nc];
+  for (let i = 0; i < (nt || 0) && 4 + nc + i < B.length; i++) if (B[4 + nc + i]) out.push(`Датчик температури ${i + 1}: ${lim(B[4 + nc + i])}`);
+  return out;
+}
+async function batPost(req, env, cors, now = Date.now()) {
+  const b = batShape(await req.json().catch(() => null), now);
+  if (!b) return json({ success: false, error: 'неправильні дані' }, 400, cors);
+  const prev = BAT || await getBat(env).catch(() => null) || {};
+  let soc24 = (prev.soc24 || []).filter(p => now - p[0] < 864e5);
+  if (!soc24.length || now - soc24[soc24.length - 1][0] >= BAT_STEP) soc24 = [...soc24, [now, b.soc]];
+  BAT = { ...b, soc24, kvAt: prev.kvAt || 0 };
+  if (env.SV && now - BAT.kvAt >= BAT_KV) { BAT.kvAt = now; await env.SV.put('bat', JSON.stringify(BAT)).catch(() => { BAT.kvAt = prev.kvAt || 0; }); }
+  if (typeof caches !== 'undefined') await caches.default.put(BAT_CACHE, new Response(JSON.stringify(BAT), { headers: { 'Cache-Control': 'max-age=600' } })).catch(() => {});
+  return json({ success: true }, 200, cors);
+}
+/* найсвіжіший знімок: пам'ять → Cache API → KV */
+export async function getBat(env) {
+  const c = typeof caches !== 'undefined' ? await caches.default.match(BAT_CACHE).then(r => r && r.json()).catch(() => null) : null;
+  const k = !c && env.SV ? await env.SV.get('bat', { type: 'json' }).catch(() => null) : null;
+  const best = [BAT, c, k].filter(Boolean).sort((x, y) => y.at - x.at)[0] || null;
+  if (best && (!BAT || best.at > BAT.at)) BAT = best;
+  return best;
 }
