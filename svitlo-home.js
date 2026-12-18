@@ -59,7 +59,7 @@
     return `<svg class="hm-ring" viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="${R}" class="t"/><circle cx="80" cy="80" r="${R}" class="v" style="stroke:${color};stroke-dasharray:${soc / 100 * C} ${C}"/></svg>`;
   }
 
-  /* потік енергії так, як у щитку: Мережа → АВР → Дім; АКБ (разом з інвертором MUST, окремо його не малюємо — вибір користувача) заряджається від мережі, а без неї живить АВР.
+  /* потік енергії так, як у щитку: Мережа → АВР → Дім (АВР — кольором активного джерела); АКБ (разом з інвертором MUST, окремо його не малюємо — вибір користувача) заряджається від мережі, а без неї живить АВР.
      Активні лінії — кольором джерела (мережа — фіолетова, інвертор — жовта), пунктир біжить у напрямку потоку */
   function flow(d) {
     const w = v => v >= 1000 ? r1(v / 1000) + ' кВт' : Math.round(v) + ' Вт';
@@ -68,23 +68,23 @@
     const src = city ? 'g' : dis || home ? 'b' : '';
     /* лінія: спокійна основа кольором джерела + світлий імпульс, що плавно біжить у напрямку потоку й пульсує */
     const ln = (dd, on, c) => on ? `<path d="${dd}" class="fp base ${c}"/><path d="${dd}" class="fp pulse ${c}" pathLength="100"/>` : `<path d="${dd}" class="fp"/>`;
-    const node = (cls, x, y, ic, val, name) => `<div class="fn2 ${cls}" style="left:${x / 3.4}%;top:${y / 2.9}%"><span class="fi">${ic}</span><b>${val}</b><small>${name}</small></div>`;
+    const node = (cls, x, y, ic, val, name) => `<div class="fn2 ${cls}" style="left:${x / 3.4}%;top:${y / 1.9}%"><span class="fi">${ic}</span><span class="ft"><b>${val}</b><small>${name}</small></span></div>`;
     const soc = Math.max(0, Math.min(100, d.soc || 0));
     /* АКБ — вертикальна батарея з блискавкою, заливка за зарядом (вибір користувача: варіант 3) */
     const fh = (13 * soc / 100).toFixed(1);
     const icB = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="18.5" rx="3"/><path d="M10 1.5h4"/><rect x="7.5" y="${(19.8 - fh).toFixed(1)}" width="9" height="${fh}" rx="1.2" fill="currentColor" stroke="none" opacity=".55"/><path d="m13 7-2.6 4.4h3.2L11 16" stroke-width="2.2"/></svg>`;
     const ats = city ? 'від мережі' : home ? 'від АКБ' : 'немає живлення';
     return `<div class="flow2">
-      <svg viewBox="0 0 340 290" aria-hidden="true">
+      <svg viewBox="0 0 340 190" aria-hidden="true">
         ${ln('M72 40H143', city, 'g')}
         ${ln('M197 40H268', home && src, src)}
-        ${ln('M170 174V112', dis || (!city && home), 'b')}
-        ${ln('M45 112V184Q45 200 61 200H138', chg, 'g')}
+        ${ln('M170 132V112', dis || (!city && home), 'b')}
+        ${ln('M45 112V142Q45 158 61 158H138', chg, 'g')}
       </svg>
       ${node('g' + (city ? '' : ' idle'), 45, 40, ICON_POLE, city ? w(d.grid) : 'немає', 'Мережа')}
-      ${node('a', 170, 40, ICON_ATS, 'АВР', ats)}
+      ${node('a' + (city ? ' src-g' : home ? ' src-b' : ' idle'), 170, 40, ICON_ATS, 'АВР', ats)}
       ${node('h' + (home ? '' : ' idle'), 295, 40, ICON.home, home ? w(d.load) : '—', 'Дім')}
-      ${node('b' + (d.batW ? '' : ' idle'), 170, 200, icB, (d.batW > 0 ? '+' : d.batW < 0 ? '−' : '') + w(Math.abs(d.batW || 0)), d.batW > 0 ? 'АКБ · заряд' : d.batW < 0 ? 'АКБ · віддає' : 'АКБ · очікує')}
+      ${node('b side' + (d.batW ? '' : ' idle'), 170, 158, icB, (d.batW > 0 ? '+' : d.batW < 0 ? '−' : '') + w(Math.abs(d.batW || 0)), d.batW > 0 ? 'АКБ · заряд' : d.batW < 0 ? 'АКБ · віддає' : 'АКБ · очікує')}
     </div>`;
   }
   /* піктограми схеми (вибір користувача 18.12.2026): мережа — опора ЛЕП, АВР — два входи зливаються в один, дім — контурний */
@@ -256,19 +256,18 @@
     const real = realHtml(T, kind);
     if (!SHOW_DEMO && !(T && T.battery)) {
       const [top, bottom = ''] = real.split(SPLIT);
-      return top + `<h2 class="sec">Інвертор і батарея</h2><div class="box muted hm-pw-soon">Заряд батареї, потоки енергії й комірки з'являться тут, коли до інвертора MUST підключимо ESP32.</div>` + bottom;
+      return top + `<h2 class="sec">Батарея</h2><div class="box muted hm-pw-soon">Заряд батареї, потоки енергії й комірки з'являться тут, коли до інвертора MUST підключимо ESP32.</div>` + bottom;
     }
     const d = T && T.battery ? realBat(T, kind, now) : demo(kind, segs, now);
     const col = d.stale ? 'var(--unk)' : d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
-    const mode = d.stale ? ['Немає зв\'язку з батареєю', 'var(--unk)'] : { charge: ['Заряджається', 'var(--on)'], grid: ['Батарея повна', 'var(--on)'], idle: ['Очікує', 'var(--on)'], battery: ['Віддає енергію', 'var(--bat)'] }[d.mode];
+    const mode = d.stale ? ['Немає зв\'язку з батареєю', 'var(--unk)'] : { charge: ['Батарея заряджається', 'var(--on)'], grid: ['Батарея повна', 'var(--on)'], idle: ['Батарея очікує', 'var(--on)'], battery: ['Батарея віддає енергію', 'var(--bat)'] }[d.mode];
     const eta = d.stale ? `дані на ${hm(d.at)}` : d.batW < 0 ? `вистачить ≈ ${dur(d.remain * d.volt * 0.9 / -d.batW)}` : d.batW > 0 ? `до повного ≈ ${dur((d.full - d.remain) * d.volt / d.batW)}` : 'заряд не змінюється';
     const vmin = d.cells.length ? Math.min(...d.cells) : 0, vmax = d.cells.length ? Math.max(...d.cells) : 0, delta = Math.round((vmax - vmin) * 1000);
     const [top, bottom = ''] = real.split(SPLIT);
     const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
     const chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
     return top + `
-    <h2 class="sec">Інвертор і батарея</h2>
-    <div class="box hm-pw" style="--c:${col}">
+    <div class="box hm-pw" style="--c:${col}" role="group" aria-label="Батарея">
       <div class="pw-top">
         <div class="pw-ring">${ring(d.soc, col)}<b>${d.soc}%</b></div>
         <div class="pw-txt">${d.demo ? '<span class="demo-tag">Демо</span>' : ''}<b style="color:${mode[1]}">${mode[0]}</b><small>${eta}<br>${nf(d.remain)} з ${nf(d.full, 0)} А·год</small></div>

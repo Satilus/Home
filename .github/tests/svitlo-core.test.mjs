@@ -285,7 +285,7 @@ await (async () => {
   const now = Date.now(), bat = { at: now - 30e3, v: 27.38, a: 2.5, w: 68, soc: 90, rem: 89.6, full: 100, cyc: 153, cells: [3.4, 3.41, 3.42, 3.4, 3.41, 3.42, 3.4, 3.41], temps: [13, 16], warn: [], soc24: [[now - 36e5, 85], [now - 18e5, 88]] };
   const apt = { name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 230, cur_power: 400, switch_1: true }, u: { cur_voltage: 'V' } };
   const h = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: bat });
-  assert.ok(h.includes('Заряджається') && h.includes('90%') && !h.includes('>Демо<') && h.includes('3.420'), 'справжні дані без позначки «Демо»');
+  assert.ok(h.includes('Батарея заряджається') && !h.includes('Інвертор і батарея') && h.includes('src-g') && h.includes('90%') && !h.includes('>Демо<') && h.includes('3.420'), 'справжні дані без позначки «Демо»');
   const old = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: { ...bat, at: now - 30 * 60e3 } });
   assert.ok(old.includes("Немає зв'язку з батареєю"), 'застарілі дані позначено');
   assert.ok(window.SvitloHome.html('on', [], now, { success: true, devices: [apt] }).includes('hm-pw-soon'), 'без ESP32 — підказка');
