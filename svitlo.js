@@ -335,8 +335,8 @@ function render() {
       ${indicator(k, s)}
     </div>
     ${bars ? `<div class="ilist">${bars}</div>` : ''}
-    <button class="tbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити</button>
-    <div class="upd" id="updAt">${updText()}</div>
+    <div class="updrow"><button class="tbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити</button>
+    <div class="upd" id="updAt">${updText()}</div></div>
     ${stale ? `<div class="warn">Дані застарілі: остання перевірка ${when(status.fetched)}</div>` : ''}
     ${status.error && status.errorAt > (status.fetched || 0) ? `<div class="warn">Кабінет OkLand не відповідає (${esc(status.error)})</div>` : ''}
   </div>`;
@@ -348,17 +348,17 @@ function render() {
     if (!dhist) loadDhist();
     h += `<h2 class="sec">Статистика</h2><div class="box">
       <div class="seg" role="group" aria-label="Період">${[[1, 'Сьогодні'], [7, '7 днів'], [30, '30 днів']].map(([v, t]) => `<button data-range="${v}" aria-pressed="${range === v}">${t}</button>`).join('')}</div>
-      <div class="kpis"><div class="kpi"><b>${hrs(offMs)}</b><small>год без світла</small></div><div class="kpi"><b>${stt.count}</b><small>${plural(stt.count, 'відключення', 'відключення', 'відключень')}</small></div><div class="kpi"><b>${stt.share == null ? '—' : Math.round(stt.share * 100) + '%'}</b><small>часу зі світлом</small></div></div>
-      ${longest ? `<div class="sub muted" style="font-size:13px;margin:-4px 0 12px">Найдовше без світла: ${dur(longest)}</div>` : ''}
+      <div class="kpis"><div class="kpi"><b>${hrs(offMs)} год</b><small>без світла</small></div><div class="kpi"><b>${stt.count}</b><small>${plural(stt.count, 'відключення', 'відключення', 'відключень')}</small></div><div class="kpi"><b>${stt.share == null ? '—' : Math.round(stt.share * 100) + '%'}</b><small>зі світлом</small></div><div class="kpi"><b>${longest ? hrs(longest) : '0'} год</b><small>найдовше</small></div></div>
       <div class="tl">${Array.from({ length: Math.min(range, 7) }, (_, n) => {
         const d0 = dayStart(now) - n * 864e5, d1 = d0 + 864e5;
         return `<div class="d">${n === 0 ? 'Сьогодні' : n === 1 ? 'Вчора' : DAYS[new Date(d0).getDay()] + ' ' + new Date(d0).getDate()}</div><div class="track">${segments(s.id, d0, d1).map(x => `<i style="left:${(x.s - d0) / 864e5 * 100}%;width:${(x.e - x.s) / 864e5 * 100}%;background:${G[x.k].c}"></i>`).join('')}${pl.planned.filter(p => p.e > d0 && p.s < d1).map(p => { const a = Math.max(p.s, d0), b = Math.min(p.e, d1); return `<u class="pf" style="left:${(a - d0) / 864e5 * 100}%;width:${(b - a) / 864e5 * 100}%"></u>`; }).join('')}</div>`;
       }).join('')}<div class="ax"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
       <div class="legend"><span style="--c:var(--on)">світло є</span><span style="--c:var(--bat)">батареї</span><span style="--c:var(--off)">немає живлення</span><span style="--c:var(--unk)">немає даних</span>${pl.planned.length ? '<span class="lplan">за графіком ДТЕК</span>' : ''}</div>`;
 
-    /* графік ДТЕК проти фактичних відключень — у тому ж блоці, під смугами днів */
+    /* графік ДТЕК проти фактичних відключень — окремою карткою під «Статистикою» */
     const vp = SC.vsPlan(ev, pl.planned, pl.covered, from, now);
-    h += `<div class="vp"><h3>Графік ДТЕК проти факту</h3>`;
+    /* окрема картка під «Статистикою» (з v97), щоб сама статистика вміщалась на екрані разом зі станом секції */
+    h += `</div><div class="box vpbox"><div class="vp"><h3>Графік ДТЕК проти факту</h3>`;
     if (!vp.coveredMs) h += `<div class="vp-note" style="margin:0">Порівняння з'явиться, щойно мине перший день зі збереженим графіком. Графіки ДТЕК зберігаються з ${pl.first ? new Date(pl.first).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' }) : 'сьогодні'} — YASNO показує лише сьогодні й завтра, тож минулі дні наш сервер записує сам.</div>`;
     else {
       const pct = vp.match == null ? null : Math.round(vp.match * 100), R = 34, C = 2 * Math.PI * R;
@@ -478,7 +478,7 @@ function renderDtek() {
       const cu = nowMin >= hr * 60 && nowMin < hr * 60 + 60, lbl = `${pad(hr)}–${pad(hr + 1)}`;
       return `<div class="hr${cu ? ' cur' : ''}" role="row" aria-label="${lbl}: ${stt === 'full' ? 'відключення' : stt === 'first' ? 'відключення першу половину години' : stt === 'second' ? 'відключення другу половину години' : 'світло є'}"><span class="ht">${lbl}</span><span class="hc ${stt}">${stt ? svg('<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/><path d="M3 3l18 18"/>') : ''}</span></div>`;
     };
-    h += `<div class="hgrid" style="margin-top:14px"><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i)).join('')}</div><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i + 12)).join('')}</div></div>`;
+    h += `<div class="hgrid"><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i)).join('')}</div><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i + 12)).join('')}</div></div>`;
     if (sl.length) {
       h += `<div class="slots">${sl.map(z => { const a1 = d0 + z.start * 60e3, b1 = d0 + z.end * 60e3; return `<span class="slot${b1 <= now ? ' past' : a1 <= now && now < b1 ? ' cur' : ''}">${mm(z.start)}–${mm(z.end)}</span>`; }).join('')}</div>`;
       h += `<div class="sub muted" style="font-size:13px;margin-top:10px">Без світла за графіком: ${hrs(sl.reduce((t, z) => t + z.end - z.start, 0) * 60e3)} год</div>`;
