@@ -36,7 +36,7 @@
     const cells = [3.302, 3.296, 3.305, 3.299, 3.311, 3.294, 3.301, 3.298].map((v, i) => Math.round((v + (volt / 8 - 3.3) + (i % 3 - 1) * 0.002) * 1000) / 1000);
     return {
       demo: true, at: now, soc: SOC, volt, amp, temp: 21, cycles: 87, remain: r1(CAP * SOC / 100), full: CAP,
-      grid: gridOn ? load + charge : 0, load, batW, mode: gridOn ? (charge ? 'charge' : 'grid') : 'battery',
+      grid: gridOn ? load + charge : 0, city: gridOn, load, batW, mode: gridOn ? (charge ? 'charge' : 'grid') : 'battery',
       cells, soc24: pts
     };
   }
@@ -59,20 +59,37 @@
     return `<svg class="hm-ring" viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="${R}" class="t"/><circle cx="80" cy="80" r="${R}" class="v" style="stroke:${color};stroke-dasharray:${soc / 100 * C} ${C}"/></svg>`;
   }
 
-  /* потік енергії: Мережа → Інвертор → Дім, Батарея ↕ Інвертор; пунктир біжить у напрямку потоку */
+  /* потік енергії так, як у щитку: Мережа → АВР → Дім; АКБ (разом з інвертором MUST, окремо його не малюємо — вибір користувача) заряджається від мережі, а без неї живить АВР.
+     Активні лінії — кольором джерела (мережа — фіолетова, інвертор — жовта), пунктир біжить у напрямку потоку */
   function flow(d) {
-    const node = (cls, ic, name, val) => `<div class="fn ${cls}"><span class="fi">${ic}</span><b>${val}</b><small>${name}</small></div>`;
     const w = v => v >= 1000 ? r1(v / 1000) + ' кВт' : Math.round(v) + ' Вт';
-    return `<div class="flow">
-      ${node('g' + (d.grid ? '' : ' idle'), ICON.grid, 'Мережа', d.grid ? w(d.grid) : 'немає')}
-      <i class="fl h${d.grid ? ' run' : ''}"></i>
-      ${node('i', ICON.inv, 'Інвертор', 'MUST')}
-      <i class="fl h run"></i>
-      ${node('h', ICON.home, 'Дім', w(d.load))}
-      <i class="fl v${d.batW ? ' run' : ''}${d.batW > 0 ? ' down' : ''}"></i>
-      ${node('b' + (d.batW ? '' : ' idle'), ICON.bat, d.batW > 0 ? 'Заряд' : d.batW < 0 ? 'Розряд' : 'Батарея', d.batW ? w(Math.abs(d.batW)) : '0 Вт')}
+    const city = !!d.city, home = d.load > 0 || city || d.batW < 0;
+    const chg = city && d.batW > 0, dis = !city && d.batW < 0;
+    const src = city ? 'g' : dis || home ? 'b' : '';
+    /* лінія: спокійна основа кольором джерела + світлий імпульс, що плавно біжить у напрямку потоку й пульсує */
+    const ln = (dd, on, c) => on ? `<path d="${dd}" class="fp base ${c}"/><path d="${dd}" class="fp pulse ${c}" pathLength="100"/>` : `<path d="${dd}" class="fp"/>`;
+    const node = (cls, x, y, ic, val, name) => `<div class="fn2 ${cls}" style="left:${x / 3.4}%;top:${y / 2.9}%"><span class="fi">${ic}</span><b>${val}</b><small>${name}</small></div>`;
+    const soc = Math.max(0, Math.min(100, d.soc || 0));
+    /* АКБ — вертикальна батарея з блискавкою, заливка за зарядом (вибір користувача: варіант 3) */
+    const fh = (13 * soc / 100).toFixed(1);
+    const icB = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="18.5" rx="3"/><path d="M10 1.5h4"/><rect x="7.5" y="${(19.8 - fh).toFixed(1)}" width="9" height="${fh}" rx="1.2" fill="currentColor" stroke="none" opacity=".55"/><path d="m13 7-2.6 4.4h3.2L11 16" stroke-width="2.2"/></svg>`;
+    const ats = city ? 'від мережі' : home ? 'від АКБ' : 'немає живлення';
+    return `<div class="flow2">
+      <svg viewBox="0 0 340 290" aria-hidden="true">
+        ${ln('M72 40H143', city, 'g')}
+        ${ln('M197 40H268', home && src, src)}
+        ${ln('M170 174V112', dis || (!city && home), 'b')}
+        ${ln('M45 112V184Q45 200 61 200H138', chg, 'g')}
+      </svg>
+      ${node('g' + (city ? '' : ' idle'), 45, 40, ICON_POLE, city ? w(d.grid) : 'немає', 'Мережа')}
+      ${node('a', 170, 40, ICON_ATS, 'АВР', ats)}
+      ${node('h' + (home ? '' : ' idle'), 295, 40, ICON.home, home ? w(d.load) : '—', 'Дім')}
+      ${node('b' + (d.batW ? '' : ' idle'), 170, 200, icB, (d.batW > 0 ? '+' : d.batW < 0 ? '−' : '') + w(Math.abs(d.batW || 0)), d.batW > 0 ? 'АКБ · заряд' : d.batW < 0 ? 'АКБ · віддає' : 'АКБ · очікує')}
     </div>`;
   }
+  /* піктограми схеми (вибір користувача 18.12.2026): мережа — опора ЛЕП, АВР — два входи зливаються в один, дім — контурний */
+  const ICON_POLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 22 12 2.5 16.5 22M5 7h14M6.5 11.5h11M9.6 15.5h4.8M8.6 18.5 15 22M15.4 18.5 9 22M9.8 11.5 14.2 15.5M14.2 11.5 9.8 15.5"/></svg>';
+  const ICON_ATS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h5l4 6M3 18h5l4-6h9"/><path d="m18 9 3 3-3 3"/></svg>';
 
   function spark(pts, now) {
     if (!pts || pts.length < 2) return '';
@@ -151,7 +168,7 @@
     const batW = Math.abs(b.a) < 0.3 ? 0 : b.w;   // струм спокою BMS не рахуємо
     const mode = batW > 0 ? 'charge' : batW < 0 ? 'battery' : b.soc >= 98 ? 'grid' : 'idle';
     return { demo: false, at: b.at, soc: b.soc, volt: b.v, amp: b.a, temp: b.temps.length ? Math.max(...b.temps) : null, temps: b.temps, cycles: b.cyc, remain: b.rem, full: b.full,
-      grid: city ? load + Math.max(0, batW) : 0, load, batW, mode, cells: b.cells, soc24: b.soc24 || [], warn: b.warn || [], stale: now - b.at >= BAT_OLD };
+      grid: city ? load + Math.max(0, batW) : 0, city, load, batW, mode, cells: b.cells, soc24: b.soc24 || [], warn: b.warn || [], stale: now - b.at >= BAT_OLD };
   }
   let detOpen = false; const openRooms = new Set();   // розгорнуті кімнати лишаються розгорнутими між оновленнями   // «Докладніше про батарею» лишається відкритим між щохвилинними оновленнями
   if (typeof document !== 'undefined') document.addEventListener('toggle', e => { const t = e.target; if (!t) return; if (t.id === 'batDet') detOpen = t.open; else if (t.classList && t.classList.contains('room')) { if (t.open) openRooms.add(t.dataset.room); else openRooms.delete(t.dataset.room); } }, true);
