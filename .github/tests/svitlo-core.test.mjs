@@ -310,6 +310,62 @@ await (async () => {
   n++; console.log('✓ Швидкий пуш: розряд батареї підтверджує «світло зникло» з першого заміру реле');
 }
 
+{ /* v98: пуш «батарея сідає» — по разу на поріг 30 % і 20 %, лише під час відключення, з прогнозом */
+  const { batLowMsg } = await import('../../cloudflare/svitlo-worker.js');
+  const bat = (soc, a) => ({ soc, a, v: 25.6, w: Math.round(25.6 * a), rem: soc, full: 100 });
+  let r = batLowMsg(bat(29, -12), { src: 'inv' });
+  assert.ok(r.msg && /сідає/.test(r.msg.title) && /Лишилось 29 %/.test(r.msg.body) && /вистачить ≈ \d/.test(r.msg.body) && /307 Вт/.test(r.msg.body), r.msg && r.msg.body);
+  assert.deepEqual(r.sent, [30]);
+  assert.equal(batLowMsg(bat(28, -12), { src: 'inv', batLow: [30] }).msg, null, 'той самий поріг — без повтору');
+  r = batLowMsg(bat(19, -12), { src: 'inv', batLow: [30] });
+  assert.ok(r.msg && /майже сіла/.test(r.msg.title)); assert.deepEqual(r.sent.sort(), [20, 30]);
+  assert.equal(batLowMsg(bat(25, 0.2), { src: 'grid' }).msg, null, 'від мережі — не турбуємо');
+  assert.deepEqual(batLowMsg(bat(40, 5), { src: 'grid', batLow: [20, 30] }).sent, [], 'мережа повернулась і заряд піднявся — пороги знову активні');
+  r = batLowMsg(bat(15, -12), { src: 'inv' }); assert.ok(/майже сіла/.test(r.msg.title)); assert.deepEqual(r.sent.sort(), [20, 30], 'одразу нижче обох — один пуш');
+  n++; console.log('✓ Пуш «батарея сідає»: 30 % і 20 % по одному разу, з прогнозом');
+}
+{ /* v98: реле без хмари — свіжі виміри ESP32 замінюють Tuya; застарілі не рахуються; без Tuya — замінники; пуш за секунди */
+  const { relShape, applyRelay, homeSrc, homeTick } = await import('../../cloudflare/svitlo-worker.js');
+  const T0 = Date.parse('2026-12-10T12:00:00+02:00');
+  assert.equal(relShape({ net: { v: 'x' } }, T0), null); assert.equal(relShape({ net: { v: 999 } }, T0), null, 'неможлива напруга');
+  const rel = relShape({ net: { v: 0 }, apt: { v: 228.4, w: 340 } }, T0);
+  const tuya = [{ name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 2280, switch_1: true, cur_power: 100 }, u: {} }, { name: 'Мережа', cat: 'zndb', online: true, v: { cur_voltage: 2290 }, u: {} }, { name: 'Бойлер', cat: 'cz', online: true, v: { switch_1: true, cur_power: 0 }, u: {} }];
+  assert.equal(homeSrc(tuya), 'grid'); assert.equal(homeSrc(applyRelay(tuya, rel, T0)), 'inv', 'ESP32 бачить 0 В на мережі — інвертор');
+  assert.equal(applyRelay(tuya, rel, T0).find(d => d.name === 'Квартира').v.cur_power, 340);
+  assert.equal(homeSrc(applyRelay(tuya, rel, T0 + 3 * 6e4)), 'grid', 'застарілі виміри — знову Tuya');
+  assert.equal(homeSrc(applyRelay([], relShape({ net: { v: 230 }, apt: { v: 229 } }, T0), T0)), 'grid', 'Tuya недоступна — замінники з ESP32');
+  const kv = { home: JSON.stringify({ src: 'grid', srcAt: T0 - 36e5 }), push: JSON.stringify({ subs: [] }) }, env = { SV: { get: async k => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
+  await homeTick(env, T0, tuya, async () => {}, null, rel); assert.equal(JSON.parse(kv.home).src, 'grid', 'перший замір — чекаємо другого');
+  await homeTick(env, T0 + 10e3, tuya, async () => {}, null, relShape({ net: { v: 0 }, apt: { v: 228 } }, T0 + 10e3));
+  assert.equal(JSON.parse(kv.home).src, 'inv', 'другий замір ESP32 через 10 с — пуш, не за 3 хв');
+  n++; console.log('✓ Реле без хмари: ESP32 замінює Tuya, Tuya — запасна');
+}
+{ /* v98: збій Tuya записується (видно в /pushlog), а з реле ESP32 перевірка триває */
+  const { homeTick, relShape } = await import('../../cloudflare/svitlo-worker.js');
+  const T0 = Date.now(), kv = { home: JSON.stringify({ src: 'grid', srcAt: T0 - 36e5 }), push: JSON.stringify({ subs: [] }) };
+  const env = { TUYA_ID: 'x', TUYA_SECRET: 'y', SV: { get: async k => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; }, delete: async () => {} } };
+  const realFetch = globalThis.fetch, realCaches = globalThis.caches, err = console.error;
+  globalThis.fetch = async () => new Response(JSON.stringify({ success: false, code: 1004, msg: 'sign invalid' }));
+  globalThis.caches = { default: { match: async () => null, put: async () => {}, delete: async () => {} } }; console.error = () => {};
+  try {
+    const r = await homeTick(env, T0, undefined, async () => {}, null, null);
+    assert.ok(r.error && /sign invalid/.test(JSON.parse(kv.home).err.m), 'помилку Tuya записано');
+    const r2 = await homeTick(env, T0 + 5e3, undefined, async () => {}, null, relShape({ net: { v: 230 }, apt: { v: 229 } }, T0 + 5e3));
+    assert.equal(r2.src, 'grid', 'реле ESP32 працюють і без Tuya');
+  } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; console.error = err; }
+  n++; console.log('✓ Збій Tuya записано, ESP32 тримає перевірку');
+}
+{ /* v98: час роботи від батареї на картці за поточного споживання */
+  globalThis.window = globalThis.window || {}; require('../../svitlo-home.js');
+  const now = Date.now(), bat = { at: now - 30e3, v: 26.5, a: 0.1, w: 3, soc: 80, rem: 80, full: 100, cyc: 1, cells: [3.3, 3.3], temps: [20], warn: [], soc24: [] };
+  const apt = { name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 230, cur_power: 400, switch_1: true }, u: { cur_voltage: 'V' } };
+  const h = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: bat });
+  assert.ok(/без мережі ≈ 4 год 46 хв при 400 Вт/.test(h), 'від мережі — скільки протримається квартира');
+  const h2 = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: { ...bat, a: -12, w: -318 } });
+  assert.ok(/вистачить ≈ /.test(h2) && /при поточних 318 Вт/.test(h2), 'розряд — за поточним розрядом');
+  n++; console.log('✓ Картка: час роботи від батареї');
+}
+
 test('«Дім»: підлога й батарея однієї кімнати групуються попри відмінки й прийменники', () => {
   globalThis.window = globalThis.window || {}; require('../../svitlo-home.js'); const P = n => window.SvitloHome.parse({ name: n, v: {}, cat: '' });
   const ds = ['Підлога ванна', 'Батарея у ванній', 'Тепла підлога у ванній кімнаті', 'Радіатор на кухні', 'Підлога кухня'].map(P);

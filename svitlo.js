@@ -1,14 +1,13 @@
 /* «Тю і де світло?» — чи є світло в секції ЖК Окланд.
    Поточний стан — наживо з OkLand через посередника Cloudflare Worker (LIVE) щоразу при відкритті й натисканні «Оновити дані».
-   Пуші й щохвилинну історію веде той самий посередник (Cron), старішу історію — GitHub Actions у гілці svitlo-data.
-   Якщо посередник недоступний — показуємо status.json з svitlo-data. Налаштування — lists.svitlo (синхронізується). */
+   Пуші й щохвилинну історію веде той самий посередник (Cron). Якщо посередник недоступний — показуємо збережене на пристрої
+   (запасний status.json зі старого збирача GitHub прибрано у v98). Налаштування — lists.svitlo (синхронізується). */
 'use strict';
 const SC = window.SvitloCore;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
-const DATA = 'https://raw.githubusercontent.com/Satilus/Home/svitlo-data/';
 const LIVE = 'https://home.gfatalll.workers.dev';   // Cloudflare Worker «home» (cloudflare/svitlo-worker.js, розгортається з wrangler.toml)
-const DEF = { sec: 2, push: true, low: 20 };   // Будинок 56 · Секція 3
+const DEF = { sec: 2, push: true };   // Будинок 56 · Секція 3
 const cfg = () => { try { return { ...DEF, ...(JSON.parse(localStorage.getItem('lists.svitlo') || 'null') || {}) }; } catch (e) { return { ...DEF }; } };
 const setCfg = p => localStorage.setItem('lists.svitlo', JSON.stringify({ ...cfg(), ...p }));
 const cache = { get(k) { try { return JSON.parse(localStorage.getItem('svitlo.' + k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('svitlo.' + k, JSON.stringify(v)); } catch (e) {} } };
@@ -56,7 +55,7 @@ function planOf() {
 const shiftTxt = m => m == null ? '—' : m === 0 ? 'вчасно' : (m > 0 ? '+' : '−') + Math.abs(m) + ' хв';
 let tab = (() => { try { const t = sessionStorage.getItem('svitlo.tab'); return t === 'hist' ? 'now' : t || 'home'; } catch (e) { return 'home'; } })(), dtekData = cache.get('dtek');
 
-/* відповідь OkLand → той самий формат, що й status.json зі збирача (.github/scripts/svitlo.mjs) */
+/* відповідь OkLand → формат сторінки */
 const grpOf = (g, st) => st === 'grid' || st === 'charging' ? 'on' : st === 'battery' || st === 'off' ? 'off' : g;
 const tsOf = v => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : null; };
 function groupOf(s) {
@@ -100,7 +99,6 @@ async function loadTuya() {
 
 async function load(force) {
   const btn = $('#refreshBig') || { classList: { add() {}, remove() {} } }; btn.classList.add('spin');
-  const q = '?t=' + Math.floor(Date.now() / (force ? 1 : 60e3));
   /* історія — лише з посередника: він пише її щохвилини й позначає пропуски ('unk').
      Дані старого збирача на GitHub більше не використовуються: він запускався епізодично, без позначок пропусків. */
   const hp = LIVE ? fetch(LIVE + '/history?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(l => l && l.success ? { events: l.events || {} } : null).catch(() => null) : Promise.resolve(null);
@@ -113,15 +111,9 @@ async function load(force) {
     } catch (e) {}
   }
   if (!ok) {
-    try {
-      const s = await fetch(DATA + 'status.json' + q, { cache: 'no-store' });
-      if (s.ok) { const st = await s.json(); if (!status || !status.live || (st.fetched || 0) > (status.fetched || 0)) { status = st; cache.set('status', status); } ok = true; }
-      const h = await hp; if (h) { hist = h; cache.set('history', hist); }
-      if (!s.ok && !status) throw new Error(s.status === 404 ? 'first' : 'HTTP ' + s.status);
-    } catch (e) {
-      if (!status) { $('#app').innerHTML = `<div class="box muted" style="text-align:center">Не вдалося зв\'язатися з сервером. Перевір інтернет і спробуй ще раз — дані підтягнуться самі, щойно зв\'язок з\'явиться.</div>`; btn.classList.remove('spin'); return false; }
-      toast('Немає зв\'язку — показано збережене');
-    }
+    const h = await hp; if (h) { hist = h; cache.set('history', hist); }
+    if (!status) { $('#app').innerHTML = `<div class="box muted" style="text-align:center">Не вдалося зв\'язатися з сервером. Перевір інтернет і спробуй ще раз — дані підтягнуться самі, щойно зв\'язок з\'явиться.</div>`; btn.classList.remove('spin'); return false; }
+    toast('Немає зв\'язку — показано збережене');
   }
   btn.classList.remove('spin');
   render();
@@ -514,7 +506,7 @@ async function pushState() {
 async function registerSub(sub) {
   const c = cfg();
   if (!ctrlKey()) throw new Error('Сповіщення про квартиру — лише з ключем керування: введи його нижче');
-  const r = await fetch(LIVE + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', ...keyHdr() }, body: JSON.stringify({ sub: sub.toJSON(), sec: Number(c.sec), low: Number(c.low) || 0 }) });
+  const r = await fetch(LIVE + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', ...keyHdr() }, body: JSON.stringify({ sub: sub.toJSON(), sec: Number(c.sec) }) });
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.locked ? 'Посередник не прийняв підписку: ' + (j.error || 'потрібен ключ') : 'Посередник не прийняв підписку — спробуй ще раз'); }
   cache.set('sub', sub.endpoint); cache.set('reg', Date.now());
 }
@@ -613,7 +605,6 @@ document.addEventListener('click', async e => {
     paintPush();
   }
 });
-document.addEventListener('change', e => { if (e.target.id === 'lowSel') { setCfg({ low: Number(e.target.value) }); syncSub(true); toast('Збережено'); } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { load(); if (tab === 'dtek') loadDtek(); if (tab === 'home') loadTuya(); } });
 setInterval(() => { if (document.visibilityState === 'visible') { load(); if (tab === 'home') loadTuya(); } }, 60e3);
 
