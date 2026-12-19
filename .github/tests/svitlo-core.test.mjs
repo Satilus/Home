@@ -366,12 +366,19 @@ await (async () => {
   const now = Date.now(), bat = { at: now - 30e3, v: 26.5, a: 0.1, w: 3, soc: 80, rem: 80, full: 100, cyc: 1, cells: [3.3, 3.3], temps: [20], warn: [], soc24: [] };
   const apt = { name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 230, cur_power: 400, switch_1: true }, u: { cur_voltage: 'V' } };
   const h = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: bat });
-  assert.ok(/без мережі ≈ 4 год 46 хв при 400 Вт/.test(h), 'від мережі — скільки протримається квартира');
+  assert.ok(/без мережі ≈ 4 год 33 хв при 400 Вт/.test(h), 'від мережі — скільки протримається квартира (÷0,93 + 35 Вт інвертора)');
   const h2 = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: { ...bat, a: -12, w: -318 } });
-  assert.ok(/вистачить ≈ 4 год 46 хв/.test(h2) && /при споживанні 400 Вт/.test(h2), 'розряд — за споживанням реле «Квартира»');
+  assert.ok(/вистачить ≈ 4 год 33 хв/.test(h2) && /при споживанні 400 Вт/.test(h2), 'розряд — за споживанням реле «Квартира»');
   const h3 = window.SvitloHome.html('on', [], now, { success: true, devices: [{ ...apt, v: { ...apt.v, cur_power: 0 } }], battery: { ...bat, a: -12, w: -318 } });
   assert.ok(/при споживанні 318 Вт/.test(h3), 'без даних реле — за розрядом батареї');
   assert.ok(!/hm-netsrc/.test(h + h2), 'напису про лічильник «Мережа» немає');
+  /* 19.12 12:10: 87 А·год, квартира 182 Вт, BMS показує лише −22 Вт — рахуємо за квартирою: 87×26,5 ÷ (182/0,93+35) ≈ 10 год */
+  const h4 = window.SvitloHome.html('on', [], now, { success: true, devices: [{ ...apt, v: { ...apt.v, cur_power: 182 } }], battery: { ...bat, soc: 87, rem: 87, a: -0.83, w: -22 } });
+  assert.ok(/вистачить ≈ 9 год 5\d хв|вистачить ≈ 10 год/.test(h4) && /при споживанні 182 Вт/.test(h4), 'малий розряд BMS не роздуває прогноз');
+  const h5 = window.SvitloHome.html('on', [], now, { success: true, devices: [{ ...apt, v: { ...apt.v, cur_power: 182 } }], battery: { ...bat, soc: 87, rem: 87, a: -0.83, w: -22, soc24: [[now - 60 * 6e4, 92], [now - 30 * 6e4, 90]] } });
+  assert.ok(/За фактом, остання година<\/span><b>≈ 133 Вт/.test(h5) && /Бере інвертор \(оцінка\)<\/span><b>≈ 231 Вт/.test(h5), 'факт за падінням заряду видно поруч з оцінкою');
+  const { batDraw } = await import('../../cloudflare/svitlo-worker.js');
+  assert.equal(Math.round(batDraw(74, -12)), 115); assert.equal(Math.round(batDraw(0, -300)), 300);
   n++; console.log('✓ Картка: час роботи від батареї');
 }
 

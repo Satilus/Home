@@ -667,23 +667,28 @@ let KICK = 0;
 /* ---------- пуш «батарея сідає» (з v98): під час відключення, коли заряд домашньої батареї опускається до 30 % і до 20 %, — по одному пушу на поріг,
    з прогнозом, на скільки вистачить за поточного розряду. Поріг «знімається», коли заряд піднявся на 5 % вище нього або повернулась мережа. */
 export const LOW_LEVELS = [30, 20];
-export function batLowMsg(bat, H = {}) {
+/* скільки ват бере інвертор з батареї (з v103): споживання квартири за реле ÷ ККД 0,93 + власні потреби інвертора ≈ 35 Вт
+   (підібрано за даними 19.12: 74 Вт квартири ↔ ≈ 120 Вт з батареї, 182 ↔ ≈ 220); без реле — за розрядом батареї */
+export const INV_EFF = 0.93, INV_IDLE = 35;
+export function batDraw(load, batW) { return load > 20 ? load / INV_EFF + INV_IDLE : batW < 0 ? -batW : 0; }
+export function batLowMsg(bat, H = {}, load = 0) {
   const sent = H.batLow || [], out = { sent: [...sent], msg: null };
   const discharging = typeof bat.a === 'number' && bat.a < -1, off = H.src === 'inv' || discharging;
   for (const lv of LOW_LEVELS) if (out.sent.includes(lv) && (bat.soc > lv + 5 || (!off && H.src === 'grid'))) out.sent = out.sent.filter(x => x !== lv);
   if (!off || bat.soc == null) return out;
   const hit = LOW_LEVELS.filter(lv => bat.soc <= lv && !out.sent.includes(lv));
   if (!hit.length) return out;
-  const lv = Math.min(...hit), w = discharging ? -bat.w : 0;
+  const lv = Math.min(...hit), w = load > 20 ? load : discharging ? -bat.w : 0, draw = batDraw(load, discharging ? bat.w : 0);
   out.sent = [...new Set([...out.sent, ...LOW_LEVELS.filter(x => bat.soc <= x)])];
-  const left = w > 20 ? fmtDur(bat.rem * bat.v * 0.9 / w * 36e5) : '';
+  const left = draw > 20 ? fmtDur(bat.rem * bat.v / draw * 36e5) : '';
   out.msg = { title: lv <= 20 ? '🔴 Тю, батарея майже сіла' : '🪫 Тю, батарея сідає',
     body: `Лишилось ${bat.soc} %${left ? ` — вистачить ≈ ${left} при ${W(w)}` : ''}.` + (lv <= 20 ? '\nВарто вимкнути все зайве 🙏' : ''), tag: 'home-batlow' };
   return out;
 }
 async function batLow(env, bat, now) {
   const H = (await env.SV.get('home', { type: 'json' })) || {};
-  const r = batLowMsg(bat, H);
+  const rel = await getRel(env).catch(() => null), load = rel && relFresh(rel, now) && rel.apt && rel.apt.w || 0;
+  const r = batLowMsg(bat, H, load);
   if (JSON.stringify(r.sent) === JSON.stringify(H.batLow || [])) return;
   H.batLow = r.sent;
   await env.SV.put('home', JSON.stringify(H)).catch(() => {});

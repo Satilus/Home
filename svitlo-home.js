@@ -177,7 +177,7 @@
     const batW = Math.abs(b.a) < 0.3 ? 0 : b.w;   // струм спокою BMS не рахуємо
     const mode = batW > 0 ? 'charge' : batW < 0 ? 'battery' : b.soc >= 98 ? 'grid' : 'idle';
     return { demo: false, at: b.at, soc: b.soc, volt: b.v, amp: b.a, temp: b.temps.length ? Math.max(...b.temps) : null, temps: b.temps, cycles: b.cyc, remain: b.rem, full: b.full,
-      grid: city ? Math.max(0, load + batW) : 0, city, load, batW, mode, cells: b.cells, soc24: b.soc24 || [], warn: b.warn || [], stale: now - b.at >= BAT_OLD };
+      grid: city ? Math.max(0, load + batW) : 0, city, onInv: city === false, load, batW, mode, cells: b.cells, soc24: b.soc24 || [], warn: b.warn || [], stale: now - b.at >= BAT_OLD };
   }
   let detOpen = false; const openRooms = new Set();   // розгорнуті кімнати лишаються розгорнутими між оновленнями   // «Докладніше про батарею» лишається відкритим між щохвилинними оновленнями
   if (typeof document !== 'undefined') document.addEventListener('toggle', e => { const t = e.target; if (!t) return; if (t.id === 'batDet') detOpen = t.open; else if (t.classList && t.classList.contains('room')) { if (t.open) openRooms.add(t.dataset.room); else openRooms.delete(t.dataset.room); } }, true);
@@ -269,10 +269,15 @@
     const col = d.stale ? 'var(--unk)' : d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
     const mode = d.stale ? ['Немає зв\'язку з батареєю', 'var(--unk)'] : { charge: ['Батарея заряджається', 'var(--on)'], grid: ['Батарея повна', 'var(--on)'], idle: ['Батарея очікує', 'var(--on)'], battery: ['Батарея віддає енергію', 'var(--bat)'] }[d.mode];
     /* час роботи від батареї (з v98): під час розряду — за поточним розрядом; від мережі — скільки протримається квартира за її поточного споживання (ККД інвертора ≈ 90 %) */
-    /* з v101: під час розряду теж рахуємо за фактичним споживанням реле «Квартира» (розряд АКБ буває малим, коли решту дає мережа) */
-    const useLoad = !d.stale && d.load > 20, runW = useLoad ? d.load : -d.batW;
-    const rt = !d.stale && d.batW < 0 ? `при споживанні ${W(runW)}` : useLoad ? `без мережі ≈ ${dur(d.remain * d.volt * 0.9 / d.load)} при ${W(d.load)}` : `${nf(d.remain)} з ${nf(d.full, 0)} А·год`;
-    const eta = d.stale ? `дані на ${hm(d.at)}` : d.batW < 0 ? `вистачить ≈ ${dur(d.remain * d.volt * 0.9 / runW)}` : d.batW > 0 ? `до повного ≈ ${dur((d.full - d.remain) * d.volt / d.batW)}` : 'заряд не змінюється';
+    /* час роботи (з v103): енергія в батареї (А·год × В) ÷ скільки бере інвертор — споживання квартири за реле ÷ ККД 0,93 + ≈ 35 Вт
+       власних потреб інвертора (як batDraw у Worker); без даних реле — за розрядом батареї */
+    /* перевірка фактом: середня витрата за падінням заряду за останні 45–90 хв (крива soc24, точка раз на 15 хв), лише коли заряд лише падав і впав ≥ 2 % */
+    const fact = (() => { if (d.stale || !(d.batW < 0 || d.onInv)) return 0; const p = (d.soc24 || []).filter(x => now - x[0] <= 90 * 6e4); if (p.length < 2) return 0;
+      const a = p[0], z = [now, d.soc], h = (z[0] - a[0]) / 36e5; if (h < 0.75 || a[1] - z[1] < 2 || p.some((x, i) => i && x[1] > p[i - 1][1])) return 0;
+      return (a[1] - z[1]) / 100 * d.full * d.volt / h; })();
+    const useLoad = !d.stale && d.load > 20, draw = useLoad ? d.load / 0.93 + 35 : -d.batW, wh = d.remain * d.volt;
+    const rt = !d.stale && (d.batW < 0 || d.onInv) && draw > 0 ? `при споживанні ${W(useLoad ? d.load : draw)}` : useLoad ? `без мережі ≈ ${dur(wh / draw)} при ${W(d.load)}` : `${nf(d.remain)} з ${nf(d.full, 0)} А·год`;
+    const eta = d.stale ? `дані на ${hm(d.at)}` : (d.batW < 0 || d.onInv) && draw > 0 ? `вистачить ≈ ${dur(wh / draw)}` : d.batW > 0 ? `до повного ≈ ${dur((d.full - d.remain) * d.volt / d.batW)}` : 'заряд не змінюється';
     const vmin = d.cells.length ? Math.min(...d.cells) : 0, vmax = d.cells.length ? Math.max(...d.cells) : 0, delta = Math.round((vmax - vmin) * 1000);
     const [top, bottom = ''] = real.split(SPLIT);
     const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
@@ -287,7 +292,7 @@
       ${d.stale ? '' : `<div class="pw-flow">${flow(d)}</div>`}
       <details id="batDet"${detOpen ? ' open' : ''}><summary>Докладніше про батарею${chev}</summary>
         <div class="pw-det">
-          ${kv('Заряд', nf(d.remain) + ' з ' + nf(d.full, 0) + ' А·год')}${kv('Напруга', nf(d.volt, 2) + ' В')}${kv('Струм', (d.amp > 0 ? '+' : '') + nf(d.amp, 1) + ' А')}${kv('Потужність', (d.batW > 0 ? '+' : '') + Math.round(d.batW) + ' Вт')}${d.temp != null ? kv('Температура', (d.temps && d.temps.length > 1 ? nf(Math.min(...d.temps)) + '…' : '') + nf(d.temp) + ' °C') : ''}${d.cycles != null ? kv('Цикли заряду', d.cycles) : ''}
+          ${kv('Заряд', nf(d.remain) + ' з ' + nf(d.full, 0) + ' А·год')}${kv('Напруга', nf(d.volt, 2) + ' В')}${kv('Струм', (d.amp > 0 ? '+' : '') + nf(d.amp, 1) + ' А')}${kv('Потужність', (d.batW > 0 ? '+' : '') + Math.round(d.batW) + ' Вт')}${useLoad && (d.batW < 0 || d.onInv) ? kv('Бере інвертор (оцінка)', '≈ ' + Math.round(draw) + ' Вт') : ''}${fact ? kv('За фактом, остання година', '≈ ' + Math.round(fact) + ' Вт') : ''}${d.temp != null ? kv('Температура', (d.temps && d.temps.length > 1 ? nf(Math.min(...d.temps)) + '…' : '') + nf(d.temp) + ' °C') : ''}${d.cycles != null ? kv('Цикли заряду', d.cycles) : ''}
           <div class="pw-h">Комірки</div>
           <div class="cells">${d.cells.map((v, i) => `<div class="cell${v === vmin ? ' lo' : v === vmax ? ' hi' : ''}"><i style="--h:${Math.max(8, Math.min(100, (v - 3.0) / 0.45 * 100))}%"></i><b>${v.toFixed(3)}</b><small>${i + 1}</small></div>`).join('')}</div>
           <div class="cdelta">Різниця між комірками <b style="color:${delta <= 30 ? 'var(--on)' : delta <= 80 ? 'var(--bat)' : 'var(--off)'}">${delta} мВ</b> · ${delta <= 30 ? 'збалансовано' : 'BMS вирівнює'}</div>
