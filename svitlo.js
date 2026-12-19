@@ -324,9 +324,8 @@ function render() {
       <h2>${g.t}${k === 'on' ? ' <em>від мережі</em>' : ''}</h2>
       ${run ? `<div class="hm-pow"><b id="dur">${(run.exact ? '' : 'понад ') + dur(Date.now() - run.t)}</b><span>${k === 'on' ? 'зі світлом' : k === 'unk' ? 'без даних' : 'без світла'}<br>${run.exact ? 'з' : 'щонайменше з'} ${when(run.t)}</span></div>` : ''}
       ${k === 'battery' ? '<div class="st">Секція працює від батарей</div>' : ''}
-      ${indicator(k, s)}
+      ${bars ? `<div class="ilist in">${bars}</div>` : indicator(k, s)}
     </div>
-    ${bars ? `<div class="ilist">${bars}</div>` : ''}
     <div class="updrow"><button class="tbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити</button>
     <div class="upd" id="updAt">${updText()}</div></div>
     ${stale ? `<div class="warn">Дані застарілі: остання перевірка ${when(status.fetched)}</div>` : ''}
