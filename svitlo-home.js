@@ -201,7 +201,6 @@
         <h2>${st[1]}${st[2] ? ` <em>${st[2]}</em>` : ''}</h2>
         ${apt.online && on ? `<div class="hm-pow"><b>${esc(W(p))}</b><span>споживає квартира${v != null ? '<br>' + nf(v, 0) + ' В' : ''}</span></div>` : ''}
         ${ind(st[0], st[0] === 'inv' && batFresh(T, Date.now()) ? T.battery.soc : null, st[1] + (st[2] ? ' ' + st[2] : ''), st[0] === 'on' && city == null ? 'Світло є' : '')}
-        <div class="hm-netsrc">${st[0] === 'on' && city == null ? 'Звідки світло, зараз невідомо: лічильник «Мережа» мовчить' : T.relayAt ? 'Джерело міряє ESP32 вдома, без хмари' : net ? (net.online ? 'Джерело визначає лічильник «' + esc(net.name) + '»' : 'Лічильник «' + esc(net.name) + '» без міста не на зв\'язку') : 'Джерело — за станом секції в OkLand'}</div>
       </div>`;
     }
     out += SPLIT;   // усе нижче (бойлер, кімнати, попередження) — у самому низу вкладки
@@ -270,8 +269,10 @@
     const col = d.stale ? 'var(--unk)' : d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
     const mode = d.stale ? ['Немає зв\'язку з батареєю', 'var(--unk)'] : { charge: ['Батарея заряджається', 'var(--on)'], grid: ['Батарея повна', 'var(--on)'], idle: ['Батарея очікує', 'var(--on)'], battery: ['Батарея віддає енергію', 'var(--bat)'] }[d.mode];
     /* час роботи від батареї (з v98): під час розряду — за поточним розрядом; від мережі — скільки протримається квартира за її поточного споживання (ККД інвертора ≈ 90 %) */
-    const rt = !d.stale && d.batW < 0 ? `при поточних ${W(-d.batW)}` : !d.stale && d.load > 20 ? `без мережі ≈ ${dur(d.remain * d.volt * 0.9 / d.load)} при ${W(d.load)}` : `${nf(d.remain)} з ${nf(d.full, 0)} А·год`;
-    const eta = d.stale ? `дані на ${hm(d.at)}` : d.batW < 0 ? `вистачить ≈ ${dur(d.remain * d.volt * 0.9 / -d.batW)}` : d.batW > 0 ? `до повного ≈ ${dur((d.full - d.remain) * d.volt / d.batW)}` : 'заряд не змінюється';
+    /* з v101: під час розряду теж рахуємо за фактичним споживанням реле «Квартира» (розряд АКБ буває малим, коли решту дає мережа) */
+    const useLoad = !d.stale && d.load > 20, runW = useLoad ? d.load : -d.batW;
+    const rt = !d.stale && d.batW < 0 ? `при споживанні ${W(runW)}` : useLoad ? `без мережі ≈ ${dur(d.remain * d.volt * 0.9 / d.load)} при ${W(d.load)}` : `${nf(d.remain)} з ${nf(d.full, 0)} А·год`;
+    const eta = d.stale ? `дані на ${hm(d.at)}` : d.batW < 0 ? `вистачить ≈ ${dur(d.remain * d.volt * 0.9 / runW)}` : d.batW > 0 ? `до повного ≈ ${dur((d.full - d.remain) * d.volt / d.batW)}` : 'заряд не змінюється';
     const vmin = d.cells.length ? Math.min(...d.cells) : 0, vmax = d.cells.length ? Math.max(...d.cells) : 0, delta = Math.round((vmax - vmin) * 1000);
     const [top, bottom = ''] = real.split(SPLIT);
     const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;

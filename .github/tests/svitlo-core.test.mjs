@@ -368,7 +368,10 @@ await (async () => {
   const h = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: bat });
   assert.ok(/без мережі ≈ 4 год 46 хв при 400 Вт/.test(h), 'від мережі — скільки протримається квартира');
   const h2 = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: { ...bat, a: -12, w: -318 } });
-  assert.ok(/вистачить ≈ /.test(h2) && /при поточних 318 Вт/.test(h2), 'розряд — за поточним розрядом');
+  assert.ok(/вистачить ≈ 4 год 46 хв/.test(h2) && /при споживанні 400 Вт/.test(h2), 'розряд — за споживанням реле «Квартира»');
+  const h3 = window.SvitloHome.html('on', [], now, { success: true, devices: [{ ...apt, v: { ...apt.v, cur_power: 0 } }], battery: { ...bat, a: -12, w: -318 } });
+  assert.ok(/при споживанні 318 Вт/.test(h3), 'без даних реле — за розрядом батареї');
+  assert.ok(!/hm-netsrc/.test(h + h2), 'напису про лічильник «Мережа» немає');
   n++; console.log('✓ Картка: час роботи від батареї');
 }
 
@@ -386,7 +389,7 @@ await (async () => {
   const T = { success: true, relayAt: T0, devices: [{ name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 220, cur_power: 74, switch_1: true }, u: { cur_voltage: 'V' } }, { name: 'Мережа', cat: 'zndb', online: true, v: {}, u: {} }] };
   const bt = b => ({ ...b, soc: 89, rem: 89, full: 100, cyc: 1, cells: [3.3], temps: [20], warn: [], soc24: [] });
   const h = window.SvitloHome.html('on', [], T0, { ...T, battery: bt({ ...small, at: T0 - 30e3 }) });
-  assert.ok(/зараз невідомо/.test(h) && !/>Мережа</.test(h.split('hm-pw')[0]), 'верхня картка не каже «Мережа», коли джерело невідоме');
+  assert.ok(!/>Мережа</.test(h.split('hm-pw')[0]), 'верхня картка не каже «Мережа», коли джерело невідоме');
   assert.ok(!/>немає</.test(h) && /АВР<\/b><small>невідомо/.test(h), 'схема не каже «Мережа: немає»');
   const h2 = window.SvitloHome.html('on', [], T0, { ...T, battery: bt({ ...big, at: T0 - 30e3 }) });
   assert.ok(/від інвертора/.test(h2) && />немає</.test(h2) && /від АКБ/.test(h2), 'справжнє відключення — інвертор і там, і там');
