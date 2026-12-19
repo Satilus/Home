@@ -438,6 +438,18 @@ await (async () => {
   n++; console.log('✓ Спільна пам\'ять Mem: реле й батарея видно між запитами');
 }
 
+{ /* v107: стан квартири й секцій живе в Mem — у KV не пишеться (безплатний KV — 1000 записів на добу) */
+  const { Mem, homeTick, getJ } = await import('../../cloudflare/svitlo-worker.js');
+  const store = new Map(), state = { storage: { put: async o => { for (const [k, v] of Object.entries(o)) store.set(k, structuredClone(v)); }, get: async k => store.get(k) } };
+  const obj = new Mem(state), kv = { home: JSON.stringify({ eco: true, src: 'grid', srcAt: 1 }), push: JSON.stringify({ subs: [] }) }; let puts = 0;
+  const env = { MEM: { idFromName: n => n, get: () => ({ fetch: (u, init) => obj.fetch(new Request(u, init)) }) }, SV: { get: async (k, o) => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { puts++; kv[k] = v; } } };
+  const now = Date.now(), devs = [{ name: 'Квартира', cat: 'cz', online: true, v: { switch_1: true, cur_voltage: 220, cur_power: 90 }, u: {} }, { name: 'Мережа', cat: 'zndb', online: true, v: { cur_voltage: 0 }, u: {} }, { name: 'Датчик', cat: 'wsdcg', online: false, v: {}, u: {} }];
+  await homeTick(env, now, devs, async () => {}, null, null); await homeTick(env, now + 18e4, devs, async () => {}, null, null);
+  assert.equal(puts, 0, 'жодного запису в KV');
+  assert.equal((await getJ(env, 'H')).src, 'inv', 'перший стан узято з KV, далі — у Mem');
+  n++; console.log('✓ Стан квартири — у Mem, KV не витрачається');
+}
+
 test('«Дім»: підлога й батарея однієї кімнати групуються попри відмінки й прийменники', () => {
   globalThis.window = globalThis.window || {}; require('../../svitlo-home.js'); const P = n => window.SvitloHome.parse({ name: n, v: {}, cat: '' });
   const ds = ['Підлога ванна', 'Батарея у ванній', 'Тепла підлога у ванній кімнаті', 'Радіатор на кухні', 'Підлога кухня'].map(P);

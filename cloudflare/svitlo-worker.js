@@ -32,10 +32,10 @@ export default {
     const path = new URL(req.url).pathname;
     try {
       /* страховка: якщо щохвилинна перевірка давно не запускалась, запустити її зараз, у фоні */
-      if (req.method === 'GET' && env.SV && (path === '/status' || path === '/history')) ctx.waitUntil((async () => { const st = await env.SV.get('state', { type: 'json' }); if (!st || !st.checked || Date.now() - st.checked > 20 * 60e3) await tick(env); })().catch(() => {}));
+      if (req.method === 'GET' && env.SV && (path === '/status' || path === '/history')) ctx.waitUntil((async () => { const st = await getJ(env, 'st'); if (!st || !st.checked || Date.now() - st.checked > 20 * 60e3) await tick(env); })().catch(() => {}));
       if (req.method === 'GET' && (path === '/' || path === '/status')) return await liveStatus(ctx, cors);
       if (req.method === 'GET' && path === '/history') {
-        const st = env.SV ? await env.SV.get('state', { type: 'json' }) : null;
+        const st = env.SV || env.MEM ? await getJ(env, 'st') : null;
         return json({ success: true, events: (st && st.events) || {}, checked: (st && st.checked) || null }, 200, cors);
       }
       if (req.method === 'GET' && path === '/dtekhist') { const H = env.SV ? await env.SV.get('dtekHist', { type: 'json' }) : null; return json({ success: true, days: H || {} }, 200, cors); }
@@ -49,7 +49,7 @@ export default {
       const PRIV = (req.method === 'POST' && (path === '/subscribe' || path === '/tuya/cmd')) || (req.method === 'GET' && (path === '/tuya' || path === '/pushlog' || path === '/subs' || path === '/home/widget')) || path === '/home/cfg';
       if (PRIV) { const no = await auth(req, env); if (no) return json({ success: false, configured: !!(env.TUYA_ID && env.TUYA_SECRET), locked: true, error: no.error }, no.status, cors); }
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
-      if (req.method === 'GET' && path === '/pushlog' && env.SV) { const st = (await env.SV.get('state', { type: 'json' })) || {}; const Hh = (await env.SV.get('home', { type: 'json' })) || {}; return json({ checked: st.checked || null, err: st.err || null, tuyaErr: Hh.err || null, log: (st.log || []).map(x => ({ ...x, lagMin: x.since ? Math.round((x.t - x.since) / 6e4) : null })) }, 200, cors); }
+      if (req.method === 'GET' && path === '/pushlog' && env.SV) { const st = (await getJ(env, 'st')) || {}; const Hh = (await getJ(env, 'H')) || {}; return json({ checked: st.checked || null, err: st.err || null, tuyaErr: Hh.err || null, log: (st.log || []).map(x => ({ ...x, lagMin: x.since ? Math.round((x.t - x.since) / 6e4) : null })) }, 200, cors); }
       if (req.method === 'GET' && path === '/home/diag') { const no = await auth(req, env, 'DIAG_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); return await homeDiag(env, cors); }
       if (req.method === 'GET' && path === '/subs') { const P = env.SV ? await env.SV.get('push', { type: 'json' }) : null; return json({ count: ((P && P.subs) || []).length }, 200, cors); }
       if (req.method === 'POST' && path === '/test') return await testPush(req, env, cors);
@@ -119,7 +119,7 @@ export async function tick(env, now = Date.now()) {
   try { const r = await getApi(); if (!r.ok) return { error: r.status }; j = await r.json(); } catch (e) { return { error: String(e) }; }
   if (!j || !j.success || !Array.isArray(j.buildings)) return { error: 'bad' };
   const secs = normalize(j);
-  let st = (await env.SV.get('state', { type: 'json' })) || {};
+  let st = (await getJ(env, 'st')) || {};
   const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
   /* історію ведемо лише для секцій, які хтось дивиться (2 — наша, плюс секції підписок):
      зміни в усіх секціях ЖК давали запис у KV майже щохвилини й вичерпували безплатний ліміт (1000 записів/добу) —
@@ -151,7 +151,7 @@ export async function tick(env, now = Date.now()) {
   }
   if (st.log && st.log.length > 30) st.log = st.log.slice(-30);
   /* стан пишемо ОДИН раз за перевірку — після розсилки (разом із кодами відповіді); збій запису не зупиняє пуші */
-  const save = async () => { if (dirty || changed.length || !st.checked || now - st.checked > BEAT) { st.checked = now; try { await env.SV.put('state', JSON.stringify(st)); } catch (e) {} } };
+  const save = async () => { if (dirty || changed.length || !st.checked || now - st.checked > BEAT) { st.checked = now; try { await putJ(env, 'st', st); } catch (e) {} } };
   /* з 16.12.2026 пуші — лише про світло в самій квартирі (homeTick, за реле); стан секції OkLand — довідка без пушів (старі пуші секції прибрано у v98) */
   await save();
   return { changed: changed.length };
@@ -369,7 +369,7 @@ export function tuyaShape(d, sc) {
    тож знімки Tuya, батареї й реле ESP32 не доходили від одного запиту до іншого (Cron і /home/diag не бачили реле, Tuya викликалась зайвий раз).
    Тепер вони — в одному Durable Object «Mem» (SQLite, безплатний план: 100 тис. запитів і 100 тис. записів на добу; у нас ≈ 15–20 тис.).
    Один запит memOp і записує (set), і читає (get). Без прив'язки MEM (тести) — лише пам'ять ізолята, як раніше. */
-const MEM_KEYS = new Set(['home', 'bat', 'rel', 'relSrc', 'relKick']);
+const MEM_KEYS = new Set(['home', 'bat', 'rel', 'relSrc', 'relKick', 'H', 'st']);
 export class Mem {
   constructor(state) { this.state = state; this.m = new Map(); }
   async fetch(req) {
@@ -383,6 +383,17 @@ export class Mem {
     }
     return new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json' } });
   }
+}
+/* стан квартири (H, раніше KV «home») і стан секцій OkLand (st, раніше KV «state») — з v107 у Mem: безплатний KV дає лише 1000 записів на добу,
+   а ці два ключі змінюються десятки разів на годину (19.12 — 510 записів до 19:30). Перший раз беремо з KV (перенос); без MEM — KV, як раніше */
+const KVNAME = { H: 'home', st: 'state' };
+export async function getJ(env, k) {
+  if (env && env.MEM) { const m = await memOp(env, null, [k]).catch(() => null); if (m && m[k]) return m[k]; }
+  return (env && env.SV && await env.SV.get(KVNAME[k], { type: 'json' }).catch(() => null)) || null;
+}
+export async function putJ(env, k, v) {
+  if (env && env.MEM) { try { await memOp(env, { [k]: v }); return; } catch (e) {} }
+  if (env && env.SV) await env.SV.put(KVNAME[k], JSON.stringify(v));
 }
 export async function memOp(env, set = null, get = []) {
   if (!env || !env.MEM) return {};
@@ -494,7 +505,7 @@ async function tuyaControl(req, env, cors) {
     if (b.code === 'temp_set' ? !(Number(b.value) >= 5 && Number(b.value) <= 35) : typeof b.value !== 'boolean') return json({ success: false, error: 'неправильне значення' }, 400, cors);
     await tuyaCmd(env, dev, b.code, b.value);
     /* перемкнув сам під час економ-режиму — пристрій більше не повертаємо автоматично */
-    if (b.code !== 'temp_set' && env.SV) { const Hs = (await env.SV.get('home', { type: 'json' })) || {}; if ((Hs.ecoOff || []).includes(dev.name)) { Hs.ecoOff = Hs.ecoOff.filter(x => x !== dev.name); await env.SV.put('home', JSON.stringify(Hs)).catch(() => {}); } }
+    if (b.code !== 'temp_set' && env.SV) { const Hs = (await getJ(env, 'H')) || {}; if ((Hs.ecoOff || []).includes(dev.name)) { Hs.ecoOff = Hs.ecoOff.filter(x => x !== dev.name); await putJ(env, 'H', Hs).catch(() => {}); } }
     return json({ success: true }, 200, cors);
   } catch (e) { TUYA_TOKEN = null; return json({ success: false, error: String(e.message || e).slice(0, 200) }, 502, cors); }
 }
@@ -510,15 +521,15 @@ export function widgetShape(devs, H = {}, bat = null, now = Date.now()) {
 async function homeWidget(env, cors) {
   if (!env.TUYA_ID || !env.TUYA_SECRET) return json({ success: false, configured: false }, 200, cors);
   try {
-    const [Hm, H, bat, rel] = await Promise.all([getHome(env, false, PAGE_TTL), env.SV ? env.SV.get('home', { type: 'json' }) : null, getBat(env).catch(() => null), getRel(env).catch(() => null)]);
+    const [Hm, H, bat, rel] = await Promise.all([getHome(env, false, PAGE_TTL), getJ(env, 'H'), getBat(env).catch(() => null), getRel(env).catch(() => null)]);
     return json({ ...widgetShape(applyRelay(Hm.devs, rel, Date.now(), bat), H || {}, bat), at: Hm.at }, 200, cors);
   } catch (e) { TUYA_TOKEN = null; return json({ success: false, error: String(e.message || e).slice(0, 200) }, 200, cors); }
 }
 async function homeCfg(req, env, cors) {
-  const H = (env.SV && await env.SV.get('home', { type: 'json' })) || {};
+  const H = (await getJ(env, 'H')) || {};
   if (req.method === 'GET') return json({ success: true, eco: !!H.eco, ctrl: !!env.CTRL_KEY, src: H.src || null }, 200, cors);
   const b = await req.json().catch(() => null) || {};
-  if (typeof b.eco === 'boolean') { H.eco = b.eco; if (!b.eco) H.ecoOff = []; await env.SV.put('home', JSON.stringify(H)); }
+  if (typeof b.eco === 'boolean') { H.eco = b.eco; if (!b.eco) H.ecoOff = []; await putJ(env, 'H', H); }
   return json({ success: true, eco: !!H.eco }, 200, cors);
 }
 
@@ -538,14 +549,14 @@ export function boilerLine(b, src, offd = [], back = []) {
 export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, batIn, relIn) {
   const rel = relIn !== undefined ? relIn : devsIn ? null : await getRel(env).catch(() => null), loc = relFresh(rel, now);
   if (!devsIn && !loc && (!env.TUYA_ID || !env.TUYA_SECRET)) return null;
-  const H = (await env.SV.get('home', { type: 'json' })) || {}, before = JSON.stringify(H), msgs = [];
+  const H = (await getJ(env, 'H')) || {}, before = JSON.stringify(H), msgs = [];
   /* реле від ESP32 свіжі — Tuya лише для бойлера й підлоги (знімок до 15 хв); інакше — свіжий запит до Tuya, як раніше. Збій Tuya записуємо в H.err (видно в /pushlog) */
   let base = devsIn;
   if (!base) {
     try { base = env.TUYA_ID && env.TUYA_SECRET ? (await getHome(env, !loc, LOCAL_TTL)).devs : []; if (H.err) delete H.err; }
     catch (e) {
       TUYA_TOKEN = null; const m = String(e && e.message || e).slice(0, 160);
-      if (!H.err || H.err.m !== m || now - H.err.t > 36e5) { H.err = { t: now, m }; await env.SV.put('home', JSON.stringify(H)).catch(() => {}); }
+      if (!H.err || H.err.m !== m || now - H.err.t > 36e5) { H.err = { t: now, m }; await putJ(env, 'H', H).catch(() => {}); }
       console.error('Tuya:', m);
       if (!loc) return { error: m };
       base = HOME ? HOME.devs : [];
@@ -618,7 +629,7 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
   const codes = await pushAll(env, msgs);
   /* журнал змін джерела для щоденного «диригента» (/home/diag): чи дійшов пуш — коди відповіді пуш-сервісів; пишеться разом зі зміною, без зайвих записів у KV */
   if (go && H.src) H.ev = [...(H.ev || []), { t: at, src: H.src, push: msgs.some(m => m.tag === 'home-src') ? codes : null }].slice(-30);
-  if (JSON.stringify(H) !== before) await env.SV.put('home', JSON.stringify(H)).catch(() => {});
+  if (JSON.stringify(H) !== before) await putJ(env, 'H', H).catch(() => {});
   return { src, msgs };
 }
 /* розіслати пуші квартири всім підпискам; мертві підписки (404/410) прибрати */
@@ -638,7 +649,7 @@ async function pushAll(env, msgs) {
    батарея (знімок + крива заряду за добу), реле ESP32, кількість підписок і відключення з прогнозом часу роботи від батареї. */
 async function homeDiag(env, cors) {
   if (!env.SV) return json({ success: false, error: 'немає KV' }, 500, cors);
-  const [st, H, P, bat, rel] = await Promise.all([env.SV.get('state', { type: 'json' }), env.SV.get('home', { type: 'json' }), env.SV.get('push', { type: 'json' }), getBat(env).catch(() => null), getRel(env).catch(() => null)]);
+  const [st, H, P, bat, rel] = await Promise.all([getJ(env, 'st'), getJ(env, 'H'), env.SV.get('push', { type: 'json' }), getBat(env).catch(() => null), getRel(env).catch(() => null)]);
   const s = st || {}, h = H || {};
   return json({ success: true, now: Date.now(),
     okland: { checked: s.checked || null, err: s.err || null, log: (s.log || []).slice(-10) },
@@ -664,9 +675,9 @@ export function runLog(H, was, src, at, bat, apt) {
 }
 
 /* ---------- домашня батарея MUST LP16-24100: ESP32 біля інвертора читає BMS (RS485, PYLON) і раз на хвилину шле POST /home/bat ----------
-   Останній знімок — у пам'яті ізолята й Cache API; у KV «bat» — не частіше разу на 5 хв (бюджет KV 1000 записів/добу),
+   Останній знімок — у спільній пам'яті Mem; у KV «bat» — лише запасна копія раз на годину (з v107; бюджет KV 1000 записів/добу),
    разом із кривою заряду за добу (точка раз на 15 хв). Дані старші за 10 хв сторінка й віджет вважають застарілими. */
-const BAT_KV = 5 * 6e4, BAT_STEP = 15 * 6e4, BAT_OLD = 10 * 6e4;
+const BAT_KV = 60 * 6e4, BAT_STEP = 15 * 6e4, BAT_OLD = 10 * 6e4;
 let BAT = null;
 const num = (x, lo, hi) => typeof x === 'number' && isFinite(x) && x >= lo && x <= hi ? x : null;
 /* перевірка й нормалізація того, що надіслав ESP32; null — дані непридатні */
@@ -748,12 +759,12 @@ export function batLowMsg(bat, H = {}, load = 0) {
   return out;
 }
 async function batLow(env, bat, now) {
-  const H = (await env.SV.get('home', { type: 'json' })) || {};
+  const H = (await getJ(env, 'H')) || {};
   const rel = await getRel(env).catch(() => null), load = rel && relFresh(rel, now) && rel.apt && rel.apt.w || 0;
   const r = batLowMsg(bat, H, load);
   if (JSON.stringify(r.sent) === JSON.stringify(H.batLow || [])) return;
   H.batLow = r.sent;
-  await env.SV.put('home', JSON.stringify(H)).catch(() => {});
+  await putJ(env, 'H', H).catch(() => {});
   if (r.msg) await pushAll(env, [r.msg]);
 }
 
