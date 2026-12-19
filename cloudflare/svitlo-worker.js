@@ -50,6 +50,7 @@ export default {
       if (PRIV) { const no = await auth(req, env); if (no) return json({ success: false, configured: !!(env.TUYA_ID && env.TUYA_SECRET), locked: true, error: no.error }, no.status, cors); }
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
       if (req.method === 'GET' && path === '/pushlog' && env.SV) { const st = (await env.SV.get('state', { type: 'json' })) || {}; const Hh = (await env.SV.get('home', { type: 'json' })) || {}; return json({ checked: st.checked || null, err: st.err || null, tuyaErr: Hh.err || null, log: (st.log || []).map(x => ({ ...x, lagMin: x.since ? Math.round((x.t - x.since) / 6e4) : null })) }, 200, cors); }
+      if (req.method === 'GET' && path === '/home/diag') { const no = await auth(req, env, 'DIAG_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); return await homeDiag(env, cors); }
       if (req.method === 'GET' && path === '/subs') { const P = env.SV ? await env.SV.get('push', { type: 'json' }) : null; return json({ count: ((P && P.subs) || []).length }, 200, cors); }
       if (req.method === 'POST' && path === '/test') return await testPush(req, env, cors);
       if (req.method === 'GET' && path === '/tuya') return await tuyaDevices(env, ctx, cors);
@@ -572,6 +573,7 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
       }
     }
     H.src = src; H.srcAt = at;
+    runLog(H, was, src, at, bat, apt);
   }
   /* бойлер почав гріти від інвертора пізніше (без економ-режиму) — нагадати один раз */
   const src = H.src || raw;
@@ -587,18 +589,52 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
     const b = d.v && d.v.battery_percentage;
     if (typeof b === 'number') { if (b <= 20 && !H.low[d.name]) { msgs.push({ title: '🪫 Сідають батарейки', body: `«${d.name}» — ${b}%, час замінити`, tag: 'home-low-' + d.name.slice(0, 20) }); H.low[d.name] = true; } else if (b > 25 && H.low[d.name]) delete H.low[d.name]; }
   }
-  await pushAll(env, msgs);
+  const codes = await pushAll(env, msgs);
+  /* журнал змін джерела для щоденного «диригента» (/home/diag): чи дійшов пуш — коди відповіді пуш-сервісів; пишеться разом зі зміною, без зайвих записів у KV */
+  if (go && H.src) H.ev = [...(H.ev || []), { t: at, src: H.src, push: msgs.some(m => m.tag === 'home-src') ? codes : null }].slice(-30);
   if (JSON.stringify(H) !== before) await env.SV.put('home', JSON.stringify(H)).catch(() => {});
   return { src, msgs };
 }
 /* розіслати пуші квартири всім підпискам; мертві підписки (404/410) прибрати */
 async function pushAll(env, msgs) {
-  if (!msgs.length) return;
+  const codes = [];
+  if (!msgs.length) return codes;
   const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
-  if (!P.subs.length) return;
+  if (!P.subs.length) return codes;
   const v = await vapidKeys(env); let dead = false;
-  for (const sub of P.subs) for (const m of msgs) { const c = await sendPush(sub, { ...m, url: 'svitlo.html', icon: 'icons/svitlo-192.png' }, v); if (c === 404 || c === 410) { sub.dead = dead = true; break; } }
+  for (const sub of P.subs) for (const m of msgs) { const c = await sendPush(sub, { ...m, url: 'svitlo.html', icon: 'icons/svitlo-192.png' }, v); codes.push(c); if (c === 404 || c === 410) { sub.dead = dead = true; break; } }
   if (dead) { P.subs = P.subs.filter(x => !x.dead); await env.SV.put('push', JSON.stringify(P)).catch(() => {}); }
+  return codes;
+}
+
+/* ---------- щоденний «диригент» (з v104): GET /home/diag з окремим ключем лише для читання DIAG_KEY (нічим не керує).
+   Одним запитом — усе, що треба для перевірки: свіжість OkLand, збій Tuya, джерело квартири й журнал змін із кодами пушів,
+   батарея (знімок + крива заряду за добу), реле ESP32, кількість підписок і відключення з прогнозом часу роботи від батареї. */
+async function homeDiag(env, cors) {
+  if (!env.SV) return json({ success: false, error: 'немає KV' }, 500, cors);
+  const [st, H, P, bat, rel] = await Promise.all([env.SV.get('state', { type: 'json' }), env.SV.get('home', { type: 'json' }), env.SV.get('push', { type: 'json' }), getBat(env).catch(() => null), getRel(env).catch(() => null)]);
+  const s = st || {}, h = H || {};
+  return json({ success: true, now: Date.now(),
+    okland: { checked: s.checked || null, err: s.err || null, log: (s.log || []).slice(-10) },
+    home: { src: h.src || null, srcAt: h.srcAt || null, pend: h.pend || null, err: h.err || null, eco: !!h.eco, ecoOff: h.ecoOff || [], off: h.off || {}, batLow: h.batLow || [], ev: h.ev || [], run: h.run || null, runs: h.runs || [] },
+    bat: bat ? { at: bat.at, soc: bat.soc, v: bat.v, a: bat.a, w: bat.w, rem: bat.rem, full: bat.full, warn: bat.warn, soc24: bat.soc24 || [] } : null,
+    relay: rel || null, subs: ((P && P.subs) || []).length }, 200, cors);
+}
+
+/* ---------- точність прогнозу «вистачить ≈ …» (з v104): на початку роботи від інвертора запам'ятовуємо заряд і прогноз тією ж формулою, що й картка
+   (залишок А·год × напруга ÷ batDraw: споживання квартири ÷ ККД + власні потреби інвертора, а без реле — розряд), наприкінці — фактичний заряд. Останні 20 відключень — у H.runs,
+   їх читає щоденний «диригент» через /home/diag і порівнює прогноз із фактичним падінням заряду. Дані батареї — лише свіжі (до 10 хв). */
+export function runLog(H, was, src, at, bat, apt) {
+  const b = bat && bat.at && Math.abs(at - bat.at) < BAT_OLD ? bat : null;
+  const snap = b ? { soc: b.soc, rem: b.rem, v: b.v, a: b.a } : null;
+  if (src === 'inv' && was !== 'inv') {
+    const load = apt && apt.v && typeof apt.v.cur_power === 'number' ? Math.round(apt.v.cur_power) : null;
+    const draw = b ? batDraw(load || 0, b.w) : 0;
+    H.run = { t0: at, s0: snap, load, predH: b && draw > 20 ? Math.round(b.rem * b.v / draw * 100) / 100 : null };
+  } else if (was === 'inv' && src !== 'inv' && H.run) {
+    H.runs = [...(H.runs || []), { ...H.run, t1: at, s1: snap, to: src }].slice(-20);
+    delete H.run;
+  }
 }
 
 /* ---------- домашня батарея MUST LP16-24100: ESP32 біля інвертора читає BMS (RS485, PYLON) і раз на хвилину шле POST /home/bat ----------

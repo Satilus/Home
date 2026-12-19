@@ -172,10 +172,28 @@ await (async () => {
   r = await homeTick(env, T0 + 15 * M, [apt(true), net(true), boil(0)]); assert.equal(r.msgs.length, 0);
   r = await homeTick(env, T0 + 18 * M, [apt(true), net(true), boil(0)]);
   assert.equal(r.msgs[0].title, '🟢 Тю, світло є!'); assert.equal(r.msgs[0].body, 'Мережа повернулась після 12 хв.\n♨️ Водичка в бойлері вже гаряча 🛁');
+  assert.deepEqual(JSON.parse(kv.home).ev.map(e => e.src), ['grid', 'inv', 'grid'], 'журнал змін джерела для диригента');
   const offB = { ...boil(0), online: false };
   r = await homeTick(env, T0 + 21 * M, [apt(true), net(true), offB]); assert.equal(r.msgs.length, 0);
   r = await homeTick(env, T0 + 33 * M, [apt(true), net(true), offB]); assert.equal(r.msgs[0].tag.startsWith('home-off'), true, 'не на зв\'язку понад 10 хв');
   n++; console.log('✓ Квартира: пуші лише за реле, нагадування про бойлер, пристрій не на зв\'язку, KV лише при змінах');
+}
+
+// «Диригент» (v104): журнал змін джерела квартири й відключення з прогнозом часу роботи від батареї
+{
+  const { runLog } = await import('../../cloudflare/svitlo-worker.js');
+  const T0 = Date.parse('2026-12-19T10:00:00+02:00'), H = {};
+  const bat = (t, soc, rem, a) => ({ at: t, soc, rem, v: 26, a, w: Math.round(26 * a) });
+  const apt = p => ({ name: 'Квартира', v: { cur_power: p } });
+  runLog(H, 'grid', 'inv', T0, bat(T0 - 6e4, 80, 80, -10), apt(234));
+  assert.equal(H.run.predH, Math.round(80 * 26 / (234 / 0.93 + 35) * 100) / 100, 'прогноз — тією ж формулою, що й картка (за споживанням квартири)');
+  assert.equal(H.run.s0.soc, 80);
+  runLog(H, 'inv', 'grid', T0 + 2 * 36e5, bat(T0 + 2 * 36e5, 62, 62, 5), apt(300));
+  assert.equal(H.run, undefined); assert.equal(H.runs.length, 1); assert.equal(H.runs[0].s1.soc, 62); assert.equal(H.runs[0].to, 'grid');
+  runLog(H, 'grid', 'inv', T0 + 5 * 36e5, bat(T0 - 36e5, 60, 60, 0), apt(0));
+  assert.equal(H.run.s0, null, 'застарілі дані батареї — без знімка'); assert.equal(H.run.predH, null);
+  runLog(H, 'inv', 'inv', T0 + 6 * 36e5, null, null); assert.ok(H.run, 'без зміни джерела — відключення триває');
+  n++; console.log('✓ Диригент: відключення з прогнозом і фактичним зарядом');
 }
 
 // Квартира: лічильник «Мережа» (до АВР) зникає зі зв'язку разом з містом; збої лічильника не дають хибних пушів
