@@ -269,13 +269,13 @@
     const col = d.stale ? 'var(--unk)' : d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
     const mode = d.stale ? ['Немає зв\'язку з батареєю', 'var(--unk)'] : { charge: ['Батарея заряджається', 'var(--on)'], grid: ['Батарея повна', 'var(--on)'], idle: ['Батарея очікує', 'var(--on)'], battery: ['Батарея віддає енергію', 'var(--bat)'] }[d.mode];
     /* час роботи від батареї (з v98): під час розряду — за поточним розрядом; від мережі — скільки протримається квартира за її поточного споживання (ККД інвертора ≈ 90 %) */
-    /* час роботи (з v103): енергія в батареї (А·год × В) ÷ скільки бере інвертор — споживання квартири за реле ÷ ККД 0,93 + ≈ 35 Вт
-       власних потреб інвертора (як batDraw у Worker); без даних реле — за розрядом батареї */
+    /* час роботи (з v103): енергія в батареї (А·год × В) ÷ скільки бере інвертор — споживання квартири за реле ÷ ККД 0,93 + ≈ 40 Вт
+       власних потреб інвертора ≈ 40 Вт (як batDraw у Worker); без даних реле — за розрядом батареї */
     /* перевірка фактом: середня витрата за падінням заряду за останні 45–90 хв (крива soc24, точка раз на 15 хв), лише коли заряд лише падав і впав ≥ 2 % */
     const fact = (() => { if (d.stale || !(d.batW < 0 || d.onInv)) return 0; const p = (d.soc24 || []).filter(x => now - x[0] <= 90 * 6e4); if (p.length < 2) return 0;
       const a = p[0], z = [now, d.soc], h = (z[0] - a[0]) / 36e5; if (h < 0.75 || a[1] - z[1] < 2 || p.some((x, i) => i && x[1] > p[i - 1][1])) return 0;
       return (a[1] - z[1]) / 100 * d.full * d.volt / h; })();
-    const useLoad = !d.stale && d.load > 20, draw = useLoad ? d.load / 0.93 + 35 : -d.batW, wh = d.remain * d.volt;
+    const useLoad = !d.stale && d.load > 20, draw = useLoad ? d.load / 0.93 + 40 : -d.batW, wh = d.remain * d.volt;
     const rt = !d.stale && (d.batW < 0 || d.onInv) && draw > 0 ? `при споживанні ${W(useLoad ? d.load : draw)}` : useLoad ? `без мережі ≈ ${dur(wh / draw)} при ${W(d.load)}` : `${nf(d.remain)} з ${nf(d.full, 0)} А·год`;
     const eta = d.stale ? `дані на ${hm(d.at)}` : (d.batW < 0 || d.onInv) && draw > 0 ? `вистачить ≈ ${dur(wh / draw)}` : d.batW > 0 ? `до повного ≈ ${dur((d.full - d.remain) * d.volt / d.batW)}` : 'заряд не змінюється';
     const vmin = d.cells.length ? Math.min(...d.cells) : 0, vmax = d.cells.length ? Math.max(...d.cells) : 0, delta = Math.round((vmax - vmin) * 1000);
