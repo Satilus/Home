@@ -425,9 +425,9 @@ async function getHome(env, fresh, ttl = HOME_TTL) {
 async function tuyaDevices(env, ctx, cors) {
   if (!env.TUYA_ID || !env.TUYA_SECRET) return json({ success: false, configured: false }, 200, cors);
   try {
-    const [H, bat, rel] = await Promise.all([getHome(env, false, PAGE_TTL), getBat(env).catch(() => null), getRel(env).catch(() => null)]);
+    const [H, bat, rel, St] = await Promise.all([getHome(env, false, PAGE_TTL), getBat(env).catch(() => null), getRel(env).catch(() => null), getJ(env, 'H').catch(() => null)]);
     const now = Date.now(), loc = relFresh(rel, now);
-    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now, bat).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null }, 200, cors);   // id і множники назовні не віддаються
+    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now, bat).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null, eco: !!(St && St.eco) }, 200, cors);   // id і множники назовні не віддаються
   } catch (e) {
     TUYA_TOKEN = null;
     return json({ success: false, configured: true, error: String(e.message || e).slice(0, 200) }, 200, cors);

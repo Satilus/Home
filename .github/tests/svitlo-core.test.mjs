@@ -384,12 +384,17 @@ await (async () => {
   const now = Date.now(), bat = { at: now - 30e3, v: 26.5, a: 0.1, w: 3, soc: 80, rem: 80, full: 100, cyc: 1, cells: [3.3, 3.3], temps: [20], warn: [], soc24: [] };
   const apt = { name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 230, cur_power: 400, switch_1: true }, u: { cur_voltage: 'V' } };
   const h = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: bat });
-  assert.ok(/без мережі ≈ 4 год 31 хв при 400 Вт/.test(h), 'від мережі — скільки протримається квартира (÷0,93 + 40 Вт інвертора)');
+  assert.ok(/без світла — на ≈ 4 год 31 хв/.test(h) && /Прогноз без світла — квартира.*≈ 400 Вт/.test(h), 'від мережі — скільки протримається квартира (÷0,93 + 40 Вт інвертора)');
   const h2 = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: { ...bat, a: -12, w: -318 } });
   assert.ok(/вистачить ≈ 4 год 31 хв/.test(h2) && /при споживанні 400 Вт/.test(h2), 'розряд — за споживанням реле «Квартира»');
   const h3 = window.SvitloHome.html('on', [], now, { success: true, devices: [{ ...apt, v: { ...apt.v, cur_power: 0 } }], battery: { ...bat, a: -12, w: -318 } });
   assert.ok(/при споживанні 318 Вт/.test(h3), 'без даних реле — за розрядом батареї');
   assert.ok(!/hm-netsrc/.test(h + h2), 'напису про лічильник «Мережа» немає');
+  const boil = { name: 'Бойлер', cat: 'cz', online: true, v: { switch_1: true, cur_power: 759 }, u: {} };
+  const hEco1 = window.SvitloHome.html('on', [], now, { success: true, eco: true, devices: [{ ...apt, v: { ...apt.v, cur_power: 1159 } }, boil], battery: bat });
+  assert.ok(/без світла — на ≈ 4 год 31 хв/.test(hEco1) && /≈ 400 Вт, бойлер вимкне економ-режим/.test(hEco1), 'v109: економ-режим вимкне бойлер — його немає в прогнозі');
+  const hEco2 = window.SvitloHome.html('on', [], now, { success: true, eco: false, devices: [{ ...apt, v: { ...apt.v, cur_power: 1159 } }, boil], battery: bat });
+  assert.ok(/≈ 1,16 кВт/.test(hEco2) && !/бойлер вимкне/.test(hEco2), 'без економ-режиму бойлер лишається в прогнозі');
   /* 19.12 12:10: 87 А·год, квартира 182 Вт, BMS показує лише −22 Вт — рахуємо за квартирою: 87×26,5 ÷ (182/0,93+35) ≈ 10 год */
   const h4 = window.SvitloHome.html('on', [], now, { success: true, devices: [{ ...apt, v: { ...apt.v, cur_power: 182 } }], battery: { ...bat, soc: 87, rem: 87, a: -0.83, w: -22 } });
   assert.ok(/вистачить ≈ 9 год 4\d хв/.test(h4) && /при споживанні 182 Вт/.test(h4), 'малий розряд BMS не роздуває прогноз');
