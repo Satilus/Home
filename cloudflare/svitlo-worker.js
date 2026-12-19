@@ -389,7 +389,7 @@ async function tuyaDevices(env, ctx, cors) {
   try {
     const [H, bat, rel] = await Promise.all([getHome(env, false, PAGE_TTL), getBat(env).catch(() => null), getRel(env).catch(() => null)]);
     const now = Date.now(), loc = relFresh(rel, now);
-    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null }, 200, cors);   // id і множники назовні не віддаються
+    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now, bat).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null }, 200, cors);   // id і множники назовні не віддаються
   } catch (e) {
     TUYA_TOKEN = null;
     return json({ success: false, configured: true, error: String(e.message || e).slice(0, 200) }, 200, cors);
@@ -484,7 +484,7 @@ async function homeWidget(env, cors) {
   if (!env.TUYA_ID || !env.TUYA_SECRET) return json({ success: false, configured: false }, 200, cors);
   try {
     const [Hm, H, bat, rel] = await Promise.all([getHome(env, false, PAGE_TTL), env.SV ? env.SV.get('home', { type: 'json' }) : null, getBat(env).catch(() => null), getRel(env).catch(() => null)]);
-    return json({ ...widgetShape(applyRelay(Hm.devs, rel), H || {}, bat), at: Hm.at }, 200, cors);
+    return json({ ...widgetShape(applyRelay(Hm.devs, rel, Date.now(), bat), H || {}, bat), at: Hm.at }, 200, cors);
   } catch (e) { TUYA_TOKEN = null; return json({ success: false, error: String(e.message || e).slice(0, 200) }, 200, cors); }
 }
 async function homeCfg(req, env, cors) {
@@ -524,7 +524,8 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
       base = HOME ? HOME.devs : [];
     }
   }
-  const devs = applyRelay(base, rel, now);
+  const bat = batIn !== undefined ? batIn : await getBat(env).catch(() => null);
+  const devs = applyRelay(base, rel, now, bat);
   H.off ||= {}; H.low ||= {}; H.ecoOff ||= [];
   const raw = steadySrc(homeSrc(devs), H), apt = devs.find(d => kindOf(d) === 'apt');
   const boil = devs.find(d => kindOf(d) === 'boiler');
@@ -532,7 +533,6 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
      Якщо ж свіжі дані домашньої батареї (ESP32) кажуть те саме — розряд, коли реле показують інвертор, чи заряд/спокій, коли мережу, — досить одного заміру */
   let go = false, at = now;
   if (raw && raw !== 'unk' && raw !== H.src) {
-    const bat = batIn !== undefined ? batIn : await getBat(env).catch(() => null);
     if (!H.src) go = true;
     else if (batAgrees(raw, bat, now)) go = true;
     else if (H.pend && H.pend.src === raw) { go = true; at = H.pend.t; }
@@ -704,7 +704,15 @@ export function relShape(b, now = Date.now()) {
 }
 export const relFresh = (rel, now = Date.now()) => !!(rel && rel.at && now - rel.at < RELAY_OLD && now - rel.at > -6e4);
 /* підставити виміри ESP32 замість реле Tuya; якщо пристрою в Tuya немає (хмара впала) — додати замінник із тією самою назвою */
-export function applyRelay(devs, rel, now = Date.now()) {
+/* друга думка, коли мережа невідома: енергобаланс домашньої батареї (дані до 3 хв). Заряд — мережа є (true);
+   розряд, що покриває ≥ 60 % споживання квартири, — інвертор (false); інакше (малий розряд при більшому споживанні — решту дає мережа) — невідомо (null) */
+export function cityGuess(bat, load, now = Date.now()) {
+  if (!bat || typeof bat.a !== 'number' || !bat.at || now - bat.at > 3 * 6e4) return null;
+  if (bat.a > 0.3) return true;
+  if (bat.a < -0.3 && -(bat.w || 0) >= 0.6 * Math.max(load || 0, 30)) return false;
+  return null;
+}
+export function applyRelay(devs, rel, now = Date.now(), bat = null) {
   if (!relFresh(rel, now)) return devs;
   const out = devs.map(d => ({ ...d }));
   const put = (kind, part, name, cat) => {
@@ -717,7 +725,7 @@ export function applyRelay(devs, rel, now = Date.now()) {
   put('apt', rel.apt, 'Квартира', 'cz'); put('net', rel.net, 'Мережа', 'zndb');
   /* ESP32 шле net.v = 0 лише коли реле «Мережа» мовчить І батарея розряджається; мовчить без розряду — net пропускає.
      Отже, відсутність net — «невідомо», а не відключення: реле «Мережа», що в Tuya не на зв'язку, не рахуємо як «інвертор» (→ on, steadySrc тримає попереднє джерело) */
-  if (!rel.net && rel.apt) { const n = out.find(x => kindOf(x) === 'net'); if (n && !n.online) { n.online = true; n.v = { ...n.v }; delete n.v.cur_voltage; delete n.v.phase_a; } }
+  if (!rel.net && rel.apt) { const n = out.find(x => kindOf(x) === 'net'); if (n && !n.online && cityGuess(bat, rel.apt.w, now) !== false) { n.online = true; n.v = { ...n.v }; delete n.v.cur_voltage; delete n.v.phase_a; } }
   return out;
 }
 async function relayPost(req, env, cors, ctx, now = Date.now()) {
@@ -725,7 +733,7 @@ async function relayPost(req, env, cors, ctx, now = Date.now()) {
   if (!r) return json({ success: false, error: 'неправильні дані' }, 400, cors);
   REL = r;
   if (typeof caches !== 'undefined') await caches.default.put(REL_CACHE, new Response(JSON.stringify(r), { headers: { 'Cache-Control': 'max-age=300' } })).catch(() => {});
-  const src = steadySrc(homeSrc(applyRelay(HOME ? HOME.devs : [], r, now)), { src: REL_SRC });
+  const src = steadySrc(homeSrc(applyRelay(HOME ? HOME.devs : [], r, now, BAT)), { src: REL_SRC });
   if (env.SV && ctx && src && src !== 'unk' && src !== REL_SRC && now - REL_KICK > 5e3) {
     REL_KICK = now;
     ctx.waitUntil(homeTick(env, now, undefined, tuyaCmd, undefined, r).then(x => { if (x && x.src) REL_SRC = x.src; }).catch(() => {}));

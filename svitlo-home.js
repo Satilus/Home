@@ -63,9 +63,9 @@
      Активні лінії — кольором джерела (мережа — фіолетова, інвертор — жовта), пунктир біжить у напрямку потоку */
   function flow(d) {
     const w = v => v >= 1000 ? r1(v / 1000) + ' кВт' : Math.round(v) + ' Вт';
-    const city = !!d.city, home = d.load > 0 || city || d.batW < 0;
+    const unk = d.city == null, city = !!d.city, home = d.load > 0 || city || d.batW < 0;
     const chg = city && d.batW > 0, dis = !city && d.batW < 0;
-    const src = city ? 'g' : dis || home ? 'b' : '';
+    const src = city ? 'g' : unk ? '' : dis || home ? 'b' : '';
     /* лінія: спокійна основа кольором джерела + світлий імпульс, що плавно біжить у напрямку потоку й пульсує */
     const ln = (dd, on, c) => on ? `<path d="${dd}" class="fp base ${c}"/><path d="${dd}" class="fp pulse ${c}" pathLength="100"/>` : `<path d="${dd}" class="fp"/>`;
     const node = (cls, x, y, ic, val, name) => `<div class="fn2 ${cls}" style="left:${x / 3.4}%;top:${y / 1.9}%"><span class="fi">${ic}</span><span class="ft"><b>${val}</b><small>${name}</small></span></div>`;
@@ -73,16 +73,16 @@
     /* АКБ — вертикальна батарея з блискавкою, заливка за зарядом (вибір користувача: варіант 3) */
     const fh = (13 * soc / 100).toFixed(1);
     const icB = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="18.5" rx="3"/><path d="M10 1.5h4"/><rect x="7.5" y="${(19.8 - fh).toFixed(1)}" width="9" height="${fh}" rx="1.2" fill="currentColor" stroke="none" opacity=".55"/><path d="m13 7-2.6 4.4h3.2L11 16" stroke-width="2.2"/></svg>`;
-    const ats = city ? 'від мережі' : home ? 'від АКБ' : 'немає живлення';
+    const ats = city ? 'від мережі' : unk ? 'невідомо' : home ? 'від АКБ' : 'немає живлення';
     return `<div class="flow2">
       <svg viewBox="0 0 340 190" aria-hidden="true">
         ${ln('M72 40H143', city, 'g')}
         ${ln('M197 40H268', home && src, src)}
-        ${ln('M170 132V112', dis || (!city && home), 'b')}
+        ${ln('M170 132V112', dis || (!city && !unk && home), 'b')}
         ${ln('M45 112V142Q45 158 61 158H138', chg, 'g')}
       </svg>
-      ${node('g' + (city ? '' : ' idle'), 45, 40, ICON_POLE, city ? w(d.grid) : 'немає', 'Мережа')}
-      ${node('a' + (city ? ' src-g' : home ? ' src-b' : ' idle'), 170, 40, ICON_ATS, 'АВР', ats)}
+      ${node('g' + (city ? '' : ' idle'), 45, 40, ICON_POLE, city ? w(d.grid) : unk ? '?' : 'немає', 'Мережа')}
+      ${node('a' + (city ? ' src-g' : unk ? ' idle' : home ? ' src-b' : ' idle'), 170, 40, ICON_ATS, 'АВР', ats)}
       ${node('h' + (home ? '' : ' idle'), 295, 40, ICON.home, home ? w(d.load) : '—', 'Дім')}
       ${node('b side' + (d.batW ? '' : ' idle'), 170, 158, icB, (d.batW > 0 ? '+' : d.batW < 0 ? '−' : '') + w(Math.abs(d.batW || 0)), d.batW > 0 ? 'АКБ · заряд' : d.batW < 0 ? 'АКБ · віддає' : 'АКБ · очікує')}
     </div>`;
@@ -110,11 +110,11 @@
     off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.6 2 5 13.4h6.1L9.9 22 19 10.3h-6.2z"/><path d="M3 3l18 18"/></svg>',
     unk: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>'
   };
-  function ind(k, pct, aria) {
+  function ind(k, pct, aria, label) {
     if (pct != null) pct = Math.max(0, Math.min(100, Math.round(pct)));
     const bat = k === 'battery' || k === 'off' || k === 'inv';
     const lab = (ic, t) => `<div class="ind-lab">${ic}<span>${t}</span></div>`;
-    const inner = k === 'on' ? lab(IG.plug, 'Мережа')
+    const inner = k === 'on' ? (label ? lab(IG.bolt, label) : lab(IG.plug, 'Мережа'))
       : k === 'battery' ? (pct == null ? lab(IG.bolt, 'Від батарей') : `<div class="ind-fill" style="width:max(0px,calc(${pct}% - 8px))"></div>`)
       : k === 'inv' ? (pct == null ? lab(IG.bolt, 'Інвертор') : `<div class="ind-fill" style="width:max(0px,calc(${pct}% - 8px))"></div>`) : k === 'off' ? lab(IG.off, 'Немає живлення') : lab(IG.unk, 'Немає даних');
     const fill = (k === 'battery' || k === 'inv') && pct != null;
@@ -159,20 +159,29 @@
   const SPLIT = '<!--split-->';
   const BAT_OLD = 10 * 6e4;   // дані батареї старші — ESP32 не на зв'язку
   const batFresh = (T, now) => !!(T && T.battery && now - T.battery.at < BAT_OLD);
+  /* друга думка, коли мережа невідома (лічильник без напруги, ESP32 не передав net): за енергобалансом батареї (з v100, як cityGuess у Worker).
+     Заряд — мережа є; розряд, що покриває ≥ 60 % споживання квартири, — інвертор; малий розряд при більшому споживанні — решту дає мережа, тож не «відключення» */
+  const cityGuess = (T, load, now) => { const b = T && T.battery; if (!b || now - b.at > 3 * 6e4) return null; if (b.a > 0.3) return true; if (b.a < -0.3 && -b.w >= 0.6 * Math.max(load || 0, 30)) return false; return null; };
+  /* місто: true / false / null (невідомо) — однаково для верхньої картки й схеми */
+  function cityOf(T, net, kind, load, now) {
+    const nv = net ? (net.online ? volts(net) : 0) : undefined;
+    if (nv === undefined) return kind === 'on' ? true : kind === 'unk' ? null : false;
+    return nv == null ? cityGuess(T, load, now) : nv > 100;
+  }
   /* знімок для картки «Інвертор і батарея» зі справжніх даних BMS; навантаження дому — за реле «Квартира», мережа — за реле «Мережа» або станом секції */
   function realBat(T, kind, now) {
     const b = T.battery, D = (T.devices || []).map(parse);
     const apt = D.find(d => d.type === 'apt'), net = D.find(d => d.type === 'net');
     const load = apt && apt.online ? watts(apt) || 0 : 0;
-    const city = net ? net.online && (volts(net) || 0) > 100 : kind === 'on';
+    const city = cityOf(T, net, kind, load, now);
     const batW = Math.abs(b.a) < 0.3 ? 0 : b.w;   // струм спокою BMS не рахуємо
     const mode = batW > 0 ? 'charge' : batW < 0 ? 'battery' : b.soc >= 98 ? 'grid' : 'idle';
     return { demo: false, at: b.at, soc: b.soc, volt: b.v, amp: b.a, temp: b.temps.length ? Math.max(...b.temps) : null, temps: b.temps, cycles: b.cyc, remain: b.rem, full: b.full,
-      grid: city ? load + Math.max(0, batW) : 0, city, load, batW, mode, cells: b.cells, soc24: b.soc24 || [], warn: b.warn || [], stale: now - b.at >= BAT_OLD };
+      grid: city ? Math.max(0, load + batW) : 0, city, load, batW, mode, cells: b.cells, soc24: b.soc24 || [], warn: b.warn || [], stale: now - b.at >= BAT_OLD };
   }
   let detOpen = false; const openRooms = new Set();   // розгорнуті кімнати лишаються розгорнутими між оновленнями   // «Докладніше про батарею» лишається відкритим між щохвилинними оновленнями
   if (typeof document !== 'undefined') document.addEventListener('toggle', e => { const t = e.target; if (!t) return; if (t.id === 'batDet') detOpen = t.open; else if (t.classList && t.classList.contains('room')) { if (t.open) openRooms.add(t.dataset.room); else openRooms.delete(t.dataset.room); } }, true);
-  function realHtml(T, kind) {
+  function realHtml(T, kind, now = Date.now()) {
     if (!T) return '<div class="box muted">Завантаження даних квартири…</div>';
     if (!T.success && T.locked) return '<div class="box muted">Дані квартири видно лише з ключем керування — введи його в «Налаштуваннях → Керування квартирою».</div>';
     if (!T.success) return T.configured === false ? '' : `<div class="box muted">Не вдалося отримати дані Smart Life${T.error ? ': ' + esc(T.error) : ''}.</div>`;
@@ -183,8 +192,7 @@
     if (apt) {
       const v = volts(apt), on = apt.online && v != null && v > 100 && apt.v.switch_1 !== false;
       /* лічильник «Мережа» стоїть до АВР: не на зв'язку — отже, міста немає (як у Worker homeSrc) */
-      const nv = net ? (net.online ? volts(net) : 0) : undefined;
-      const city = nv !== undefined ? (nv == null ? null : nv > 100) : kind === 'on' ? true : kind === 'unk' ? null : false;
+      const city = cityOf(T, net, kind, watts(apt), now);
       const st = !apt.online ? ['unk', 'Немає зв\'язку з реле'] : !on ? ['off', 'Світла немає'] : city === false ? ['inv', 'Світло є', 'від інвертора'] : ['on', 'Світло є', city ? 'від мережі' : ''];
       const p = watts(apt);
       const col = { on: 'var(--on)', inv: 'var(--bat)', off: 'var(--off)', unk: 'var(--unk)' }[st[0]];
@@ -192,8 +200,8 @@
         <div class="st-top"><i></i>Квартира</div>
         <h2>${st[1]}${st[2] ? ` <em>${st[2]}</em>` : ''}</h2>
         ${apt.online && on ? `<div class="hm-pow"><b>${esc(W(p))}</b><span>споживає квартира${v != null ? '<br>' + nf(v, 0) + ' В' : ''}</span></div>` : ''}
-        ${ind(st[0], st[0] === 'inv' && batFresh(T, Date.now()) ? T.battery.soc : null, st[1] + (st[2] ? ' ' + st[2] : ''))}
-        <div class="hm-netsrc">${T.relayAt ? 'Джерело міряє ESP32 вдома, без хмари' : net ? (net.online ? 'Джерело визначає лічильник «' + esc(net.name) + '»' : 'Лічильник «' + esc(net.name) + '» без міста не на зв\'язку') : 'Джерело — за станом секції в OkLand'}</div>
+        ${ind(st[0], st[0] === 'inv' && batFresh(T, Date.now()) ? T.battery.soc : null, st[1] + (st[2] ? ' ' + st[2] : ''), st[0] === 'on' && city == null ? 'Світло є' : '')}
+        <div class="hm-netsrc">${st[0] === 'on' && city == null ? 'Звідки світло, зараз невідомо: лічильник «Мережа» мовчить' : T.relayAt ? 'Джерело міряє ESP32 вдома, без хмари' : net ? (net.online ? 'Джерело визначає лічильник «' + esc(net.name) + '»' : 'Лічильник «' + esc(net.name) + '» без міста не на зв\'язку') : 'Джерело — за станом секції в OkLand'}</div>
       </div>`;
     }
     out += SPLIT;   // усе нижче (бойлер, кімнати, попередження) — у самому низу вкладки
@@ -253,7 +261,7 @@
   /* демо інвертора й батареї показуємо лише тоді, коли з'являться справжні дані від ESP32 (T.battery) — вигадані числа поруч зі справжніми плутають */
   const SHOW_DEMO = false;
   function html(kind, segs, now, T) {
-    const real = realHtml(T, kind);
+    const real = realHtml(T, kind, now);
     if (!SHOW_DEMO && !(T && T.battery)) {
       const [top, bottom = ''] = real.split(SPLIT);
       return top + `<h2 class="sec">Батарея</h2><div class="box muted hm-pw-soon">Заряд батареї, потоки енергії й комірки з'являться тут, коли до інвертора MUST підключимо ESP32.</div>` + bottom;

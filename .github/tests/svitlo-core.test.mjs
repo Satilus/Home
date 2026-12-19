@@ -372,6 +372,27 @@ await (async () => {
   n++; console.log('✓ Картка: час роботи від батареї');
 }
 
+{ /* v100: випадок 19.12 11:52 — лічильник «Мережа» мовчить, ESP32 не передав net, батарея віддає лише 12 Вт при 74 Вт квартири.
+     Мережа невідома (решту дає вона), а не «інвертор»; верхня картка й схема кажуть одне й те саме; справжнє відключення ловиться за розрядом */
+  const { applyRelay, homeSrc, relShape, cityGuess } = await import('../../cloudflare/svitlo-worker.js');
+  const T0 = Date.parse('2026-12-19T11:52:00+02:00');
+  const tuya = [{ name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 2200, switch_1: true, cur_power: 74 }, u: {} }, { name: 'Мережа', cat: 'zndb', online: false, v: {}, u: {} }];
+  const rel = relShape({ apt: { v: 220, w: 74 } }, T0);
+  const small = { at: T0 - 30e3, a: -0.45, w: -12, v: 27 }, big = { at: T0 - 30e3, a: -3.4, w: -92, v: 27 };
+  assert.equal(cityGuess(small, 74, T0), null); assert.equal(cityGuess(big, 74, T0), false); assert.equal(cityGuess({ ...small, a: 2, w: 54 }, 74, T0), true);
+  assert.equal(homeSrc(applyRelay(tuya, rel, T0, small)), 'on', 'малий розряд — невідомо, без пуша');
+  assert.equal(homeSrc(applyRelay(tuya, rel, T0, big)), 'inv', 'розряд покриває квартиру — відключення');
+  globalThis.window = globalThis.window || {}; require('../../svitlo-home.js');
+  const T = { success: true, relayAt: T0, devices: [{ name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 220, cur_power: 74, switch_1: true }, u: { cur_voltage: 'V' } }, { name: 'Мережа', cat: 'zndb', online: true, v: {}, u: {} }] };
+  const bt = b => ({ ...b, soc: 89, rem: 89, full: 100, cyc: 1, cells: [3.3], temps: [20], warn: [], soc24: [] });
+  const h = window.SvitloHome.html('on', [], T0, { ...T, battery: bt({ ...small, at: T0 - 30e3 }) });
+  assert.ok(/зараз невідомо/.test(h) && !/>Мережа</.test(h.split('hm-pw')[0]), 'верхня картка не каже «Мережа», коли джерело невідоме');
+  assert.ok(!/>немає</.test(h) && /АВР<\/b><small>невідомо/.test(h), 'схема не каже «Мережа: немає»');
+  const h2 = window.SvitloHome.html('on', [], T0, { ...T, battery: bt({ ...big, at: T0 - 30e3 }) });
+  assert.ok(/від інвертора/.test(h2) && />немає</.test(h2) && /від АКБ/.test(h2), 'справжнє відключення — інвертор і там, і там');
+  n++; console.log('✓ Мережа невідома: без хибних «Мережа»/«немає», відключення — за розрядом батареї');
+}
+
 test('«Дім»: підлога й батарея однієї кімнати групуються попри відмінки й прийменники', () => {
   globalThis.window = globalThis.window || {}; require('../../svitlo-home.js'); const P = n => window.SvitloHome.parse({ name: n, v: {}, cat: '' });
   const ds = ['Підлога ванна', 'Батарея у ванній', 'Тепла підлога у ванній кімнаті', 'Радіатор на кухні', 'Підлога кухня'].map(P);
