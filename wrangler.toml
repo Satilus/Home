@@ -21,3 +21,13 @@ namespace_id = "4207"
   [ratelimits.simple]
   limit = 30
   period = 60
+
+# Спільна пам'ять між запитами (з v105): знімки Tuya, батареї й реле ESP32. Cache API на *.workers.dev не працює,
+# тож потрібен один Durable Object (SQLite — доступний на безплатному плані).
+[[durable_objects.bindings]]
+name = "MEM"
+class_name = "Mem"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Mem"]

@@ -421,6 +421,23 @@ await (async () => {
   n++; console.log('✓ Мережа невідома: без хибних «Мережа»/«немає», відключення — за розрядом батареї');
 }
 
+{ /* v105: Cache API на workers.dev не працює — реле, батарея й знімок Tuya живуть у спільному Durable Object «Mem» */
+  const { Mem, memOp, getRel, getBat } = await import('../../cloudflare/svitlo-worker.js');
+  const store = new Map(), state = { storage: { put: async o => { for (const [k, v] of Object.entries(o)) store.set(k, structuredClone(v)); }, get: async k => store.get(k) } };
+  let obj = new Mem(state), calls = 0;
+  const env = { MEM: { idFromName: n => n, get: () => ({ fetch: (u, init) => { calls++; return obj.fetch(new Request(u, init)); } }) } };
+  const t = Date.now(), rel = { at: t, net: { v: 0 }, apt: { v: 228, w: 96 } };
+  const r = await memOp(env, { rel, junk: 1 }, ['rel', 'junk', 'bat']);
+  assert.deepEqual(r, { rel, bat: null }, 'чужі ключі не пишуться й не читаються');
+  obj = new Mem(state);   // інший запуск об'єкта — дані з його сховища
+  assert.deepEqual((await getRel(env)).apt, { v: 228, w: 96 }, 'реле, записане одним запитом, бачить інший');
+  await memOp(env, { bat: { at: t + 5, soc: 70, a: -5, v: 26.5, w: -132 } });
+  assert.equal((await getBat(env)).soc, 70, 'батарея — теж зі спільної пам\'яті');
+  assert.equal(calls, 4, 'один запит до об\'єкта на операцію');
+  assert.deepEqual(await memOp({}, { rel }, ['rel']), {}, 'без прив\'язки MEM — тихо нічого');
+  n++; console.log('✓ Спільна пам\'ять Mem: реле й батарея видно між запитами');
+}
+
 test('«Дім»: підлога й батарея однієї кімнати групуються попри відмінки й прийменники', () => {
   globalThis.window = globalThis.window || {}; require('../../svitlo-home.js'); const P = n => window.SvitloHome.parse({ name: n, v: {}, cat: '' });
   const ds = ['Підлога ванна', 'Батарея у ванній', 'Тепла підлога у ванній кімнаті', 'Радіатор на кухні', 'Підлога кухня'].map(P);

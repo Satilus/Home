@@ -364,11 +364,37 @@ export function tuyaShape(d, sc) {
    сторінка бере знімок, якщо він молодший за HOME_TTL, — тож перегляд «Дому» майже не витрачає викликів Tuya */
 /* знімок пристроїв Tuya. Свіжий бере лише Cron (homeTick); сторінка й віджет (з v98) беруть знімок Cron віком до PAGE_TTL і самі в Tuya не ходять —
    так ліміт Trial (30 тис. викликів/міс) витрачає лише Cron. Коли реле квартири й мережі передає ESP32 (LOCAL), Cron оновлює Tuya лише раз на LOCAL_TTL */
-const HOME_TTL = 4 * 6e4, PAGE_TTL = 20 * 6e4, LOCAL_TTL = 15 * 6e4, HOME_KEY = new Request('https://cache.local/tuyaHome');
+/* ---------- спільна пам'ять (з v105) ----------
+   Cache API на *.workers.dev нічого не зберігає (документація Cloudflare), а пам'ять ізолята в кожного запиту своя —
+   тож знімки Tuya, батареї й реле ESP32 не доходили від одного запиту до іншого (Cron і /home/diag не бачили реле, Tuya викликалась зайвий раз).
+   Тепер вони — в одному Durable Object «Mem» (SQLite, безплатний план: 100 тис. запитів і 100 тис. записів на добу; у нас ≈ 15–20 тис.).
+   Один запит memOp і записує (set), і читає (get). Без прив'язки MEM (тести) — лише пам'ять ізолята, як раніше. */
+const MEM_KEYS = new Set(['home', 'bat', 'rel', 'relSrc', 'relKick']);
+export class Mem {
+  constructor(state) { this.state = state; this.m = new Map(); }
+  async fetch(req) {
+    const b = await req.json().catch(() => ({})), set = b && typeof b.set === 'object' && b.set ? b.set : {}, out = {};
+    const ok = Object.fromEntries(Object.entries(set).filter(([k]) => MEM_KEYS.has(k)));
+    for (const [k, v] of Object.entries(ok)) this.m.set(k, v);
+    if (Object.keys(ok).length) await this.state.storage.put(ok);
+    for (const k of (Array.isArray(b.get) ? b.get : []).filter(k => MEM_KEYS.has(k))) {
+      if (!this.m.has(k)) this.m.set(k, (await this.state.storage.get(k)) ?? null);
+      out[k] = this.m.get(k);
+    }
+    return new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json' } });
+  }
+}
+export async function memOp(env, set = null, get = []) {
+  if (!env || !env.MEM) return {};
+  const stub = env.MEM.get(env.MEM.idFromName('main'));
+  const r = await stub.fetch('https://mem/op', { method: 'POST', body: JSON.stringify({ set, get }) });
+  return r.ok ? r.json() : {};
+}
+const HOME_TTL = 4 * 6e4, PAGE_TTL = 20 * 6e4, LOCAL_TTL = 15 * 6e4;
 let HOME = null;
 async function getHome(env, fresh, ttl = HOME_TTL) {
   if (!fresh && HOME && Date.now() - HOME.at < ttl) return HOME;
-  if (!fresh) { const c = await caches.default.match(HOME_KEY).then(r => r && r.json()).catch(() => null); if (c && c.at && Date.now() - c.at < ttl) return HOME = c; }
+  if (!fresh) { const c = (await memOp(env, null, ['home']).catch(() => ({}))).home; if (c && c.at && Date.now() - c.at < ttl) return HOME = c; }
   const tok = await tuyaToken(env);
   const r = await tuyaReq(env, '/v1.0/iot-01/associated-users/devices?size=50', tok);
   const list = ((r && (r.devices || r.list)) || []).slice(0, 30);
@@ -382,7 +408,7 @@ async function getHome(env, fresh, ttl = HOME_TTL) {
   }
   if (added && env.SV) await env.SV.put('tuyaSpec2', JSON.stringify(specs)).catch(() => {});
   HOME = { at: Date.now(), devs };
-  await caches.default.put(HOME_KEY, new Response(JSON.stringify(HOME), { headers: { 'Cache-Control': 'max-age=' + PAGE_TTL / 1e3 } })).catch(() => {});
+  await memOp(env, { home: HOME }).catch(() => {});
   return HOME;
 }
 async function tuyaDevices(env, ctx, cors) {
@@ -457,7 +483,7 @@ async function tuyaCmd(env, dev, code, value) {
   if (code === 'temp_set') { const q = dev.sc[code], sc = q && typeof q[0] === 'number' ? q[0] : 0; v = Math.round(Number(value) * 10 ** sc); }
   const tok = await tuyaToken(env);
   await tuyaReq(env, '/v1.0/devices/' + encodeURIComponent(dev.id) + '/commands', tok, 'POST', JSON.stringify({ commands: [{ code, value: v }] }));
-  HOME = null; await caches.default.delete(HOME_KEY).catch(() => {});
+  HOME = null; await memOp(env, { home: null }).catch(() => {});
 }
 async function tuyaControl(req, env, cors) {
   const b = await req.json().catch(() => null) || {};
@@ -640,7 +666,7 @@ export function runLog(H, was, src, at, bat, apt) {
 /* ---------- домашня батарея MUST LP16-24100: ESP32 біля інвертора читає BMS (RS485, PYLON) і раз на хвилину шле POST /home/bat ----------
    Останній знімок — у пам'яті ізолята й Cache API; у KV «bat» — не частіше разу на 5 хв (бюджет KV 1000 записів/добу),
    разом із кривою заряду за добу (точка раз на 15 хв). Дані старші за 10 хв сторінка й віджет вважають застарілими. */
-const BAT_CACHE = new Request('https://cache.local/bat'), BAT_KV = 5 * 6e4, BAT_STEP = 15 * 6e4, BAT_OLD = 10 * 6e4;
+const BAT_KV = 5 * 6e4, BAT_STEP = 15 * 6e4, BAT_OLD = 10 * 6e4;
 let BAT = null;
 const num = (x, lo, hi) => typeof x === 'number' && isFinite(x) && x >= lo && x <= hi ? x : null;
 /* перевірка й нормалізація того, що надіслав ESP32; null — дані непридатні */
@@ -668,7 +694,7 @@ export function batWarn(st) {
 async function batPost(req, env, cors, ctx, now = Date.now()) {
   const b = batShape(await req.json().catch(() => null), now);
   if (!b) return json({ success: false, error: 'неправильні дані' }, 400, cors);
-  const prev = BAT || await getBat(env).catch(() => null) || {};
+  const prev = await getBat(env).catch(() => null) || BAT || {};
   let soc24 = (prev.soc24 || []).filter(p => now - p[0] < 864e5);
   if (!soc24.length || now - soc24[soc24.length - 1][0] >= BAT_STEP) soc24 = [...soc24, [now, b.soc]];
   BAT = { ...b, soc24, kvAt: prev.kvAt || 0 };
@@ -679,12 +705,12 @@ async function batPost(req, env, cors, ctx, now = Date.now()) {
   })()); }
   if (env.SV && ctx) ctx.waitUntil(batLow(env, BAT, now).catch(() => {}));
   if (env.SV && now - BAT.kvAt >= BAT_KV) { BAT.kvAt = now; await env.SV.put('bat', JSON.stringify(BAT)).catch(() => { BAT.kvAt = prev.kvAt || 0; }); }
-  if (typeof caches !== 'undefined') await caches.default.put(BAT_CACHE, new Response(JSON.stringify(BAT), { headers: { 'Cache-Control': 'max-age=600' } })).catch(() => {});
+  await memOp(env, { bat: BAT }).catch(() => {});
   return json({ success: true }, 200, cors);
 }
 /* найсвіжіший знімок: пам'ять → Cache API → KV */
 export async function getBat(env) {
-  const c = typeof caches !== 'undefined' ? await caches.default.match(BAT_CACHE).then(r => r && r.json()).catch(() => null) : null;
+  const c = (await memOp(env, null, ['bat']).catch(() => ({}))).bat || null;
   const k = !c && env.SV ? await env.SV.get('bat', { type: 'json' }).catch(() => null) : null;
   const best = [BAT, c, k].filter(Boolean).sort((x, y) => y.at - x.at)[0] || null;
   if (best && (!BAT || best.at > BAT.at)) BAT = best;
@@ -735,7 +761,7 @@ async function batLow(env, bat, now) {
    {"net": {"v": 229.5}, "apt": {"v": 228.1, "w": 340}} — напруга, В (0 — немає), потужність квартири, Вт (необов'язково); будь-яку частину можна пропустити.
    Свіжі (до 2 хв) дані замінюють у розрахунках реле Tuya «Мережа»/«Квартира» (applyRelay), Tuya лишається запасною.
    Якщо джерело за ними змінилось — homeTick одразу (не частіше разу на 5 с), тож пуш приходить за секунди. Знімок — у пам'яті й Cache API, у KV не пишемо. */
-const REL_CACHE = new Request('https://cache.local/relay'), RELAY_OLD = 2 * 6e4;
+const RELAY_OLD = 2 * 6e4;
 let REL = null, REL_SRC = null, REL_KICK = 0;
 export function relShape(b, now = Date.now()) {
   if (!b || typeof b !== 'object') return null;
@@ -773,17 +799,22 @@ async function relayPost(req, env, cors, ctx, now = Date.now()) {
   const r = relShape(await req.json().catch(() => null), now);
   if (!r) return json({ success: false, error: 'неправильні дані' }, 400, cors);
   REL = r;
-  if (typeof caches !== 'undefined') await caches.default.put(REL_CACHE, new Response(JSON.stringify(r), { headers: { 'Cache-Control': 'max-age=300' } })).catch(() => {});
-  const src = steadySrc(homeSrc(applyRelay(HOME ? HOME.devs : [], r, now, BAT)), { src: REL_SRC });
-  if (env.SV && ctx && src && src !== 'unk' && src !== REL_SRC && now - REL_KICK > 5e3) {
+  /* один запит до спільної пам'яті: записати реле й узяти знімок Tuya, батарею й останнє відоме джерело */
+  const m = await memOp(env, { rel: r }, ['home', 'bat', 'relSrc', 'relKick']).catch(() => ({}));
+  const home = m.home || HOME, bat = m.bat || BAT, last = m.relSrc !== undefined ? m.relSrc : REL_SRC, kick = m.relKick !== undefined ? m.relKick || 0 : REL_KICK;
+  const src = steadySrc(homeSrc(applyRelay(home ? home.devs : [], r, now, bat)), { src: last });
+  if (env.SV && ctx && src && src !== 'unk' && src !== last && now - kick > 5e3) {
     REL_KICK = now;
-    ctx.waitUntil(homeTick(env, now, undefined, tuyaCmd, undefined, r).then(x => { if (x && x.src) REL_SRC = x.src; }).catch(() => {}));
+    ctx.waitUntil((async () => {
+      await memOp(env, { relKick: now }).catch(() => {});
+      const x = await homeTick(env, now, undefined, tuyaCmd, undefined, r).catch(() => null);
+      if (x && x.src) { REL_SRC = x.src; await memOp(env, { relSrc: x.src }).catch(() => {}); }
+    })());
   }
   return json({ success: true, src }, 200, cors);
 }
 export async function getRel(env) {
-  if (relFresh(REL)) return REL;
-  const c = typeof caches !== 'undefined' ? await caches.default.match(REL_CACHE).then(r => r && r.json()).catch(() => null) : null;
+  const c = (await memOp(env, null, ['rel']).catch(() => ({}))).rel || null;
   if (c && (!REL || c.at > REL.at)) REL = c;
   return REL;
 }
