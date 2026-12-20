@@ -13,8 +13,8 @@
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<script src="shared.js?v=110"></script>
-<script src="svitlo-theme.js?v=110"></script>
+<script src="shared.js?v=111"></script>
+<script src="svitlo-theme.js?v=111"></script>
 <style>
 :root{color-scheme:light dark;
   --bg:#F2F2F7;--card:#FFFFFF;--ink:#000;--ink2:#3A3A3C;--muted:#6C6C70;--sep:#D1D1D6;--seg:#E3E3E8;--segOn:#FFFFFF;--fill:#EFEFF4;
@@ -332,6 +332,7 @@ html,body{overflow-x:hidden}
 .opt{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:.5px solid var(--sep)}
 .opt:first-child{border-top:0;padding-top:0}.opt:last-child{padding-bottom:0}
 .thopt{width:100%;font:inherit;color:inherit;background:none;border-left:0;border-right:0;border-bottom:0;text-align:left;cursor:pointer}.thopt .chk{color:var(--tint);font-weight:600;font-size:19px;visibility:hidden}.thopt[aria-checked="true"] .chk{visibility:visible}
+.appver{text-align:center;font-size:11px;color:var(--muted);opacity:.45;margin:18px 0 4px;letter-spacing:.3px}
 .opt{min-height:44px}.opt b{font-size:17px;font-weight:400;display:block}.opt small{font-size:13px;color:var(--muted);display:block}
 .sw{position:relative;flex:none;width:51px;height:31px;border-radius:16px;border:0;background:var(--seg);transition:background .25s}
 .sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.2);transition:transform .25s cubic-bezier(.32,.72,0,1)}
@@ -362,7 +363,7 @@ h2.sec{margin:14px 4px 8px}
 .updrow{display:flex;align-items:center;gap:12px}.updrow .tbtn{flex:none;width:auto;padding:0 22px}.mon .updrow .upd{margin:0;flex:1;min-width:0;text-align:left;line-height:1.3}
 .legend{gap:4px 10px;margin-top:8px;font-size:12px}
 </style>
-<link rel="stylesheet" href="glass.css?v=110">
+<link rel="stylesheet" href="glass.css?v=111">
 <style>
 /* акцент — системний синій: червоний у застосунку означає «немає живлення», тож кнопки й вибір не мають бути червоними (Apple HIG) */
 :root,:root[data-theme]{--tint:#007AFF}
@@ -385,8 +386,8 @@ body::before{display:none!important}
 .hgrid{margin-top:16px}.hr{min-height:24px}
 .hgrid + .slots{margin-top:28px}
 </style>
-<script src="motion.js?v=110" defer></script>
-<link rel="stylesheet" href="svitlo-themes.css?v=110">
+<script src="motion.js?v=111" defer></script>
+<link rel="stylesheet" href="svitlo-themes.css?v=111">
 </head>
 <body>
 <div class="wrap">
@@ -395,6 +396,7 @@ body::before{display:none!important}
     <div><button class="iconbtn" id="settingsBtn" aria-label="Налаштування"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
   </header>
   <div id="app" aria-live="polite"><div class="skel"></div><div class="skel"></div></div>
+  <div class="appver" id="appVer" aria-hidden="true"></div>
 </div>
 <div class="tabbar" id="tabs"><nav aria-label="Розділ">
   <button data-tab="home" aria-pressed="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>Дім</button>
@@ -402,8 +404,8 @@ body::before{display:none!important}
   <button data-tab="dtek" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17h2"/></svg>Графік</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=110"></script>
-<script src="svitlo-home.js?v=110"></script>
-<script src="svitlo.js?v=110"></script>
+<script src="svitlo-core.js?v=111"></script>
+<script src="svitlo-home.js?v=111"></script>
+<script src="svitlo.js?v=111"></script>
 </body>
 </html>

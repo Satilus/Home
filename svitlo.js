@@ -625,3 +625,6 @@ load();
 loadDtek();
 if (tab === 'home') loadTuya();
 syncSub(false);
+/* номер версії — ледь помітно внизу сторінки (v111, на прохання користувача); береться з ?v= цього скрипта */
+(() => { const el = document.getElementById('appVer'), sc = document.querySelector('script[src*="svitlo.js"]');
+  const v = sc && new URL(sc.src, location.href).searchParams.get('v'); if (el && v) el.textContent = 'Версія ' + v; })();
