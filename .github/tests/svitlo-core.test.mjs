@@ -467,4 +467,11 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.ok(!h.includes('>Датчики<'), 'датчик кімнати — у рядку її батареї');
 });
 
+{ /* v110: iOS мовчки замінює сповіщення з тим самим тегом — тег щоразу новий, тип події лишається на початку */
+  const a = W.showTag('home-src', 1797786065537), b = W.showTag('home-src', 1797786065537 + 1000);
+  assert.ok(a.startsWith('home-src-') && a !== b, 'тег пуша унікальний для кожного сповіщення');
+  const sw = (await import('node:fs')).readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
+  assert.ok(/renotify: !!d\.tag/.test(sw), 'sw.js показує сповіщення з тим самим тегом знову (renotify)');
+  n++; console.log('✓ Новий пуш не замінює мовчки попередній');
+}
 console.log(`\nУсі ${n} перевірок пройдено.`);

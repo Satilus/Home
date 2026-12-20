@@ -290,9 +290,13 @@ export async function encryptPayload(keys, text) {
   const rs = new Uint8Array([0, 0, 16, 0]);   // 4096
   return concat(salt, rs, new Uint8Array([asPub.length]), asPub, ct);
 }
+/* v110: тег сповіщення — щоразу новий. iOS із тим самим тегом мовчки замінює старе сповіщення в Центрі сповіщень
+   (без банера й звуку): 20.12 пуш «світло зникло» (201) лягнув на місце вчорашнього «світло є» й не був помічений.
+   Topic (заміна ще не доставлених на сервері пушів) лишається за типом події. */
+export const showTag = (tag, t) => (tag || 'svitlo') + '-' + t.toString(36);
 async function sendPush(sub, msg, v) {
   try {
-    const r = await tfetch(sub.endpoint, { method: 'POST', headers: { Authorization: await vapidHeader(sub.endpoint, v), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'high', Topic: String(msg.tag || 'svitlo').replace(/[^\w-]/g, '').slice(0, 32) }, body: await encryptPayload(sub.keys, JSON.stringify(msg)) });
+    const r = await tfetch(sub.endpoint, { method: 'POST', headers: { Authorization: await vapidHeader(sub.endpoint, v), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'high', Topic: String(msg.tag || 'svitlo').replace(/[^\w-]/g, '').slice(0, 32) }, body: await encryptPayload(sub.keys, JSON.stringify({ ...msg, tag: showTag(msg.tag, Date.now()) })) });
     return r.status;
   } catch (e) { return 0; }
 }
