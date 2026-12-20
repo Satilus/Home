@@ -115,19 +115,23 @@ const fmtDur = ms => { const m = Math.max(1, Math.round(ms / 60e3)), h = Math.fl
 
 /* ---------- щохвилинна перевірка ---------- */
 export async function tick(env, now = Date.now()) {
-  let j;
-  try { const r = await getApi(); if (!r.ok) return { error: r.status }; j = await r.json(); } catch (e) { return { error: String(e) }; }
-  if (!j || !j.success || !Array.isArray(j.buildings)) return { error: 'bad' };
+  let j, fail = null;
+  try { const r = await getApi(); if (!r.ok) fail = 'OkLand HTTP ' + r.status; else j = await r.json(); } catch (e) { fail = String(e && e.message || e).slice(0, 160); }
+  if (!fail && (!j || !j.success || !Array.isArray(j.buildings))) fail = 'OkLand: неочікувана відповідь';
+  /* v112: збій OkLand видно в /pushlog і /home/diag (раніше err завжди був null). Пишемо лише нове повідомлення або раз на годину */
+  if (fail) { const st0 = (await getJ(env, 'st')) || {}; if (!st0.err || st0.err.m !== fail || now - st0.err.t > 36e5) { st0.err = { t: now, m: fail }; await putJ(env, 'st', st0).catch(() => {}); } return { error: fail }; }
   const secs = normalize(j);
   let st = (await getJ(env, 'st')) || {};
+  if (st.err) { delete st.err; st.errFixed = now; }
   const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
   /* історію ведемо лише для секцій, які хтось дивиться (2 — наша, плюс секції підписок):
      зміни в усіх секціях ЖК давали запис у KV майже щохвилини й вичерпували безплатний ліміт (1000 записів/добу) —
      після цього запис падав і пуші не надсилались до півночі UTC */
   const track = new Set([TRACK, ...P.subs.map(x => Number(x.sec))]);
-  if (st.v !== 2) st = { v: 2 };   // v2: стан секції як у бота (grid/charging = світло є)
+  if (st.v !== 2) st = { v: 2 };
+  let dirty = !!st.errFixed; delete st.errFixed;   // v2: стан секції як у бота (grid/charging = світло є)
   st.events ||= {}; st.last ||= {}; st.lastOff ||= {};
-  let dirty = false; const changed = [];
+  const changed = [];
   /* перерва в перевірках (checked пишеться щонайменше раз на 5 хв): позначити її 'unk', щоб період не розтягувався через пропуск */
   const gapFrom = st.checked && now - st.checked > GAP ? st.checked + 60e3 : 0;
   for (const k of Object.keys(st.events)) if (!track.has(Number(k))) { delete st.events[k]; delete st.last[k]; delete st.lastOff[k]; dirty = true; }
@@ -533,7 +537,8 @@ async function homeCfg(req, env, cors) {
   const H = (await getJ(env, 'H')) || {};
   if (req.method === 'GET') return json({ success: true, eco: !!H.eco, ctrl: !!env.CTRL_KEY, src: H.src || null }, 200, cors);
   const b = await req.json().catch(() => null) || {};
-  if (typeof b.eco === 'boolean') { H.eco = b.eco; if (!b.eco) H.ecoOff = []; await putJ(env, 'H', H); }
+  /* v112: вимкнули економ-режим під час відключення — те, що він уже вимкнув, однаково повернеться з мережею (ecoOff не чистимо) */
+  if (typeof b.eco === 'boolean') { H.eco = b.eco; await putJ(env, 'H', H); }
   return json({ success: true, eco: !!H.eco }, 200, cors);
 }
 
@@ -582,13 +587,17 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
   }
   if (H.pend && (go || H.pend.src !== raw)) delete H.pend;
   if (go) {
-    const src = raw, was = H.src, gone = H.srcAt ? fmtDur(at - H.srcAt) : '';
+    const src = raw, was = H.src;
+    /* v112: «після …» — від моменту, коли зникла мережа (інвертор → зовсім темно → мережа — увесь час без мережі) */
+    if (src !== 'grid' && src !== 'on' && !H.lostAt) H.lostAt = at;
+    const gone = src === 'grid' || src === 'on' ? (H.lostAt || H.srcAt ? fmtDur(at - (H.lostAt || H.srcAt)) : '') : '';
+    if (src === 'grid' || src === 'on') delete H.lostAt;
     /* економ-режим: на інверторі вимкнути бойлер і теплу підлогу, з поверненням мережі — увімкнути те, що вимикали */
     let offd = [], back = [];
     if (H.eco && src === 'inv') {
       for (const d of devs) { const k = kindOf(d); if (!d.online) continue;
         if ((k === 'boiler' && d.v.switch_1) || (k === 'floor' && d.v.switch)) { try { await cmd(env, d, k === 'boiler' ? 'switch_1' : 'switch', false); offd.push(d.name); } catch (e) {} } }
-      H.ecoOff = offd;
+      H.ecoOff = [...new Set([...H.ecoOff, ...offd])];   // v112: інвертор→темно→інвертор не губить те, що вимкнули на початку
     }
     if (src === 'grid' && H.ecoOff.length) {
       for (const n of H.ecoOff) { const d = devs.find(x => x.name === n); if (!d || !d.online) continue; const k = kindOf(d);
@@ -598,7 +607,8 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
     /* пуш: кольорові кола «Світлофора» 🟢 є / 🟡 інвертор / 🔴 зовсім темно + текст «Тю» (обрано 16.12.2026), рядок «♨️ …» про бойлер + речення про бойлер і що ще вимкнув чи ввімкнув економ-режим */
     if (was) {
       const pw = W(apt && apt.v.cur_power);
-      const head = src === 'grid' ? ['🟢 Тю, світло є!', (was === 'inv' ? 'Мережа повернулась' : 'Світло повернулось') + (gone ? ' після ' + gone : '') + '.']
+      /* was 'on' — світло й так було (лише не знали, звідки): «повернулось» не пишемо (v112) */
+      const head = src === 'grid' && was === 'on' ? null : src === 'grid' ? ['🟢 Тю, світло є!', (was === 'inv' ? 'Мережа повернулась' : 'Світло повернулось') + (gone ? ' після ' + gone : '') + '.']
         : src === 'inv' ? ['🟡 Тю, світло зникло', 'Тримаємось на інверторі' + (pw ? ', квартира бере ' + pw : '') + '.']
         : src === 'none' ? ['🔴 Тю, зовсім темно', 'Інвертор теж мовчить.']
         : was === 'none' ? ['🟢 Тю, світло є!', 'Світло повернулось' + (gone ? ' після ' + gone : '') + '.'] : null;
@@ -614,18 +624,28 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
       }
     }
     H.src = src; H.srcAt = at;
-    runLog(H, was, src, at, bat, apt);
+    /* прогноз без того, що щойно вимкнув економ-режим (бойлер 1,9 кВт робив прогноз у рази гіршим) */
+    const offW = offd.reduce((a, n) => { const d = devs.find(x => x.name === n); return a + (d && typeof d.v.cur_power === 'number' ? d.v.cur_power : 0); }, 0);
+    runLog(H, was, src, at, bat, apt, offW);
   }
   /* бойлер почав гріти від інвертора пізніше (без економ-режиму) — нагадати один раз */
   const src = H.src || raw;
   const heating = src === 'inv' && boil && boil.online && boil.v.switch_1 && (boil.v.cur_power || 0) > 50;
   if (heating && !H.eco && !H.boilWarn) { msgs.push({ title: '🟡 Тю, бойлер гріє від інвертора', body: 'Бере ' + W(boil.v.cur_power) + ' — батарея сяде швидше ⚠️', tag: 'home-boil' }); H.boilWarn = true; }
   if (!heating && H.boilWarn) H.boilWarn = false;
-  /* пристрої не на зв'язку понад 10 хв, батарейки ≤ 20 % */
+  /* пристрої не на зв'язку понад 10 хв, батарейки ≤ 20 %.
+     v112: реле «Квартира» зникло, коли квартира була на інверторі, — найімовірніше, батарея сіла й інвертор вимкнувся (разом із ним — роутер і ESP32):
+     один пуш «схоже, зовсім темно» замість п'яти «не на зв'язку»; поки «Квартира» не на зв'язку, про інші пристрої не пишемо (вони живляться від неї ж) */
+  const aptOff = !!(apt && !apt.online);
   for (const d of devs) {
     if (d.cat === 'wg2' || kindOf(d) === 'net') continue;   // лічильник «Мережа» без міста й має бути не на зв'язку — про це пуш «світло зникло»
+    const isApt = kindOf(d) === 'apt';
+    if (aptOff && !isApt) continue;
     const o = H.off[d.name];
-    if (!d.online) { if (!o) H.off[d.name] = { t: now }; else if (!o.sent && now - o.t > 10 * 60e3) { msgs.push({ title: '📡 Пристрій не на зв\'язку', body: `«${d.name}» не відповідає ${fmtDur(now - o.t)}`, tag: 'home-off-' + d.name.slice(0, 20) }); o.sent = true; } }
+    if (!d.online) { if (!o) H.off[d.name] = { t: now, src: H.src || null }; else if (!o.sent && now - o.t > 10 * 60e3) {
+      const dark = isApt && (o.src || H.src) === 'inv', soc = bat && typeof bat.soc === 'number' ? bat.soc : null;
+      msgs.push(dark ? { title: '🔴 Тю, схоже, зовсім темно', body: `Квартира не на зв'язку ${fmtDur(now - o.t)} — мабуть, батарея сіла й інвертор вимкнувся${soc != null ? ` (останній заряд ${soc} %)` : ''}.`, tag: 'home-src' }
+        : { title: '📡 Пристрій не на зв\'язку', body: `«${d.name}» не відповідає ${fmtDur(now - o.t)}`, tag: 'home-off-' + d.name.slice(0, 20) }); o.sent = true; } }
     else if (o) delete H.off[d.name];
     const b = d.v && d.v.battery_percentage;
     if (typeof b === 'number') { if (b <= 20 && !H.low[d.name]) { msgs.push({ title: '🪫 Сідають батарейки', body: `«${d.name}» — ${b}%, час замінити`, tag: 'home-low-' + d.name.slice(0, 20) }); H.low[d.name] = true; } else if (b > 25 && H.low[d.name]) delete H.low[d.name]; }
@@ -665,11 +685,11 @@ async function homeDiag(env, cors) {
 /* ---------- точність прогнозу «вистачить ≈ …» (з v104): на початку роботи від інвертора запам'ятовуємо заряд і прогноз тією ж формулою, що й картка
    (залишок А·год × напруга ÷ batDraw: споживання квартири ÷ ККД + власні потреби інвертора, а без реле — розряд), наприкінці — фактичний заряд. Останні 20 відключень — у H.runs,
    їх читає щоденний «диригент» через /home/diag і порівнює прогноз із фактичним падінням заряду. Дані батареї — лише свіжі (до 10 хв). */
-export function runLog(H, was, src, at, bat, apt) {
+export function runLog(H, was, src, at, bat, apt, minus = 0) {
   const b = bat && bat.at && Math.abs(at - bat.at) < BAT_OLD ? bat : null;
   const snap = b ? { soc: b.soc, rem: b.rem, v: b.v, a: b.a } : null;
   if (src === 'inv' && was !== 'inv') {
-    const load = apt && apt.v && typeof apt.v.cur_power === 'number' ? Math.round(apt.v.cur_power) : null;
+    const load = apt && apt.v && typeof apt.v.cur_power === 'number' ? Math.max(0, Math.round(apt.v.cur_power - minus)) : null;
     const draw = b ? batDraw(load || 0, b.w) : 0;
     H.run = { t0: at, s0: snap, load, predH: b && draw > 20 ? Math.round(b.rem * b.v / draw * 100) / 100 : null };
   } else if (was === 'inv' && src !== 'inv' && H.run) {

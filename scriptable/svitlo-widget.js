@@ -91,7 +91,7 @@ function build(d) {
   row.addSpacer(12);
   const right = row.addStack(); right.layoutVertically(); right.centerAlignContent(); right.addSpacer();
   const ri = right.addImage(ring(d.battery, 96, 9, 26)); ri.imageSize = new Size(96, 96); right.addSpacer(4);
-  const cap = right.addStack(); cap.addSpacer(); txt(cap, d.battery != null ? 'акумулятор' : 'заряд — згодом', Font.semiboldSystemFont(11), SOFT); cap.addSpacer();
+  const cap = right.addStack(); cap.addSpacer(); txt(cap, d.battery != null ? 'акумулятор' : 'акумулятор · н/д', Font.semiboldSystemFont(11), SOFT); cap.addSpacer();
   right.addSpacer();
   return w;
 }

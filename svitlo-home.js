@@ -249,6 +249,8 @@
     const warn = [];
     for (const d of D) {
       if (d.type === 'hub' && d.online) continue;
+      /* v112: лічильник «Мережа» стоїть до АВР і живиться від міста — під час відключення (батарея розряджається) він і має мовчати */
+      if (!d.online && d.type === 'net' && T.battery && now - T.battery.at < 3 * 6e4 && T.battery.a < -1) continue;
       if (!d.online) warn.push(`«${d.name}» не на зв'язку`);
       if (isNum(d.v.battery_percentage) && d.v.battery_percentage <= 20) warn.push(`«${d.name}»: батарейки ${d.v.battery_percentage}% — час замінити`);
       /* fault термоголовок («battery_temp_fault») не показуємо: прошивка тримає його постійно, на екранах помилок немає (16.12.2026) */

@@ -474,4 +474,34 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.ok(/renotify: !!d\.tag/.test(sw), 'sw.js показує сповіщення з тим самим тегом знову (renotify)');
   n++; console.log('✓ Новий пуш не замінює мовчки попередній');
 }
+
+{ /* v112: всебічна перевірка — економ-режим не губить вимкнене, «світло є» без хибного «повернулось», повний блекаут — один пуш, прогноз без бойлера */
+  const { homeTick } = await import('../../cloudflare/svitlo-worker.js');
+  const mk = init => { const kv = { home: JSON.stringify(init) }; return { kv, env: { SV: { get: async k => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } } }; };
+  const dv = (name, cat, v, online = true) => ({ name, cat, online, v, u: { cur_voltage: 'V', cur_power: 'W' } });
+  const T0 = Date.parse('2026-12-20T19:00:00+02:00'), calls = [], cmd = async (e, d, c, v) => calls.push(d.name + ':' + v);
+  const devs = (apt, city, boilOn = true, aptOn = true) => [dv('Квартира', 'cz', { switch_1: true, cur_voltage: apt ? 220 : 0, cur_power: 2100 }, aptOn), dv('Мережа', 'cz', { cur_voltage: city ? 220 : 0 }), dv('Бойлер', 'cz', { switch_1: boilOn, cur_power: boilOn ? 1900 : 0 }, aptOn), dv('Підлога ванна', 'wk', { switch: false }, aptOn)];
+  /* інвертор → зовсім темно → знову інвертор → мережа: бойлер, вимкнений на початку, повертається */
+  const a = mk({ eco: true, src: 'grid', srcAt: T0 - 36e5 });
+  const bat = { at: T0, a: -40, soc: 90, rem: 90, v: 26, w: -1040 };
+  await homeTick(a.env, T0, devs(true, false), cmd, bat);
+  assert.deepEqual(calls, ['Бойлер:false']);
+  assert.equal(JSON.parse(a.kv.home).run.load, 200, 'прогноз — без бойлера, який вимкнув економ-режим');
+  await homeTick(a.env, T0 + 3 * M, devs(false, false, false), cmd, null); await homeTick(a.env, T0 + 6 * M, devs(false, false, false), cmd, null);
+  await homeTick(a.env, T0 + 9 * M, devs(true, false, false), cmd, null); await homeTick(a.env, T0 + 12 * M, devs(true, false, false), cmd, null);
+  assert.deepEqual(JSON.parse(a.kv.home).ecoOff, ['Бойлер'], 'вимкнене на початку не загубилось');
+  calls.length = 0;
+  await homeTick(a.env, T0 + 60 * M, devs(true, true, false), cmd, null); const r = await homeTick(a.env, T0 + 63 * M, devs(true, true, false), cmd, null);
+  assert.deepEqual(calls, ['Бойлер:true']); assert.equal(r.msgs[0].body.split('\n')[0], 'Мережа повернулась після 1 год.', '«після …» — від зникнення мережі');
+  /* «світло є, звідки — невідомо» → мережа: без пуша «повернулось» */
+  const b = mk({ src: 'on', srcAt: T0 });
+  await homeTick(b.env, T0, devs(true, true), async () => {}); const r2 = await homeTick(b.env, T0 + 3 * M, devs(true, true), async () => {});
+  assert.equal(JSON.parse(b.kv.home).src, 'grid'); assert.equal(r2.msgs.length, 0, 'світло й так було — без хибного «світло є!»');
+  /* на інверторі квартира зникла зі зв'язку — один пуш «схоже, зовсім темно», без лавини про бойлер і підлогу */
+  const c = mk({ src: 'inv', srcAt: T0 });
+  await homeTick(c.env, T0, devs(true, false, true, false), async () => {}, { at: T0, a: -10, soc: 4, rem: 4, v: 24, w: -240 });
+  const r3 = await homeTick(c.env, T0 + 12 * M, devs(true, false, true, false), async () => {}, { at: T0, a: -10, soc: 4, rem: 4, v: 24, w: -240 });
+  assert.equal(r3.msgs.length, 1); assert.equal(r3.msgs[0].title, '🔴 Тю, схоже, зовсім темно'); assert.ok(r3.msgs[0].body.includes('4 %'));
+  n++; console.log('✓ v112: економ-режим не губить вимкнене, без хибного «повернулось», блекаут — один пуш');
+}
 console.log(`\nУсі ${n} перевірок пройдено.`);
