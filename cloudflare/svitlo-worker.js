@@ -435,7 +435,7 @@ async function tuyaDevices(env, ctx, cors) {
   try {
     const [H, bat, rel, St] = await Promise.all([getHome(env, false, PAGE_TTL), getBat(env).catch(() => null), getRel(env).catch(() => null), getJ(env, 'H').catch(() => null)]);
     const now = Date.now(), loc = relFresh(rel, now);
-    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now, bat).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null, eco: !!(St && St.eco) }, 200, cors);   // id і множники назовні не віддаються
+    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now, bat).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null, eco: !!(St && St.eco), typ: typDraw(St && St.runs) }, 200, cors);   // id і множники назовні не віддаються
   } catch (e) {
     TUYA_TOKEN = null;
     return json({ success: false, configured: true, error: String(e.message || e).slice(0, 200) }, 200, cors);
@@ -685,6 +685,15 @@ async function homeDiag(env, cors) {
 /* ---------- точність прогнозу «вистачить ≈ …» (з v104): на початку роботи від інвертора запам'ятовуємо заряд і прогноз тією ж формулою, що й картка
    (залишок А·год × напруга ÷ batDraw: споживання квартири ÷ ККД + власні потреби інвертора, а без реле — розряд), наприкінці — фактичний заряд. Останні 20 відключень — у H.runs,
    їх читає щоденний «диригент» через /home/diag і порівнює прогноз із фактичним падінням заряду. Дані батареї — лише свіжі (до 10 хв). */
+/* v113: «зазвичай» — середня витрата батареї за минулі відключення (А·год за годину), з H.runs: лише відключення ≥ 30 хв
+   зі знімками заряду на початку й наприкінці; до 10 останніх. Прогноз за поточним споживанням хибить, коли воно на старті
+   нетипове (20.12: 1,9 кВт → занизив; 21.12: 89 Вт → 19,3 год замість ≈ 8,4). */
+export function typDraw(runs) {
+  const ok = (runs || []).filter(r => r && r.s0 && r.s1 && r.t1 - r.t0 >= 30 * 6e4 && r.s0.rem - r.s1.rem >= 1).slice(-10);
+  if (!ok.length) return null;
+  const ah = ok.reduce((a, r) => a + r.s0.rem - r.s1.rem, 0), h = ok.reduce((a, r) => a + (r.t1 - r.t0) / 36e5, 0);
+  return { ah: Math.round(ah / h * 10) / 10, n: ok.length };
+}
 export function runLog(H, was, src, at, bat, apt, minus = 0) {
   const b = bat && bat.at && Math.abs(at - bat.at) < BAT_OLD ? bat : null;
   const snap = b ? { soc: b.soc, rem: b.rem, v: b.v, a: b.a } : null;

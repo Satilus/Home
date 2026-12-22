@@ -504,4 +504,17 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.equal(r3.msgs.length, 1); assert.equal(r3.msgs[0].title, '🔴 Тю, схоже, зовсім темно'); assert.ok(r3.msgs[0].body.includes('4 %'));
   n++; console.log('✓ v112: економ-режим не губить вимкнене, без хибного «повернулось», блекаут — один пуш');
 }
+{ /* v113: «зазвичай» — середня витрата минулих відключень; картка показує обидва прогнози */
+  const runs = [{ t0: 1797786065537, s0: { rem: 96.79 }, t1: 1797798787171, s1: { rem: 24.05 } }, { t0: 1797862081769, s0: { rem: 98.93 }, t1: 1797874933210, s1: { rem: 56.86 } }, { t0: 0, s0: { rem: 90 }, t1: 10 * 6e4, s1: { rem: 89 } }];
+  assert.deepEqual(W.typDraw(runs), { ah: 16.2, n: 2 }, '20.12 і 21.12 — ≈ 16 А·год за годину; коротке відключення не рахується');
+  assert.equal(W.typDraw([]), null);
+  const now = Date.now(), bat = { at: now - 30e3, v: 26.5, a: 0.1, w: 3, soc: 80, rem: 80, full: 100, cyc: 1, cells: [3.3, 3.3], temps: [20], warn: [], soc24: [] };
+  const apt = { name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 230, cur_power: 400, switch_1: true }, u: { cur_voltage: 'V' } };
+  const g = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: bat, typ: { ah: 16.2, n: 2 } });
+  assert.ok(/без світла ≈ 4 год 31 хв при 400 Вт/.test(g) && /зазвичай ≈ 4 год 56 хв/.test(g), 'від мережі: за поточного споживання і зазвичай');
+  const b = window.SvitloHome.html('on', [], now, { success: true, devices: [apt], battery: { ...bat, a: -12, w: -318 }, typ: { ah: 16.2, n: 2 } });
+  assert.ok(/вистачить ≈ 4 год 31 хв при 400 Вт/.test(b) && /зазвичай ≈ 4 год 56 хв/.test(b), 'на батареї: обидва прогнози');
+  assert.ok(/Зазвичай під час відключень/.test(b), 'у «Докладніше» — середня витрата');
+  n++; console.log('✓ Прогноз батареї: за поточного споживання і зазвичай');
+}
 console.log(`\nУсі ${n} перевірок пройдено.`);
