@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://home.gfatalll.workers.dev; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Тю, є світло?</title>
+<meta name="description" content="Показує, чи є світло від міста">
+<meta property="og:title" content="Тю, є світло?">
+<meta property="og:description" content="Показує, чи є світло від міста">
+<meta property="og:image" content="https://satilus.github.io/Home/ye/icon-512.png">
+<meta name="apple-mobile-web-app-title" content="Тю, є світло?">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<style>
+:root{color-scheme:light dark;--bg:#F2F2F7;--card:#FFF;--ink:#000;--mu:#6C6C70;--sep:#D1D1D6;--on:#34C759;--off:#FF3B30;--unk:#8E8E93;--tint:#007AFF;}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1C1C1E;--ink:#FFF;--mu:#98989F;--sep:#38383A;--on:#30D158;--off:#FF453A;--tint:#0A84FF}}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+main{min-height:100%;max-width:480px;margin:auto;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 18px)}
+header{display:flex;align-items:center;justify-content:space-between}
+h1{font-size:32px;line-height:1.15;letter-spacing:-.6px}
+header small{display:block;font-size:15px;color:var(--mu);margin-top:2px}
+.gb{width:46px;height:46px;flex:none;border-radius:50%;display:grid;place-items:center;color:var(--tint);background:color-mix(in srgb,var(--card) 72%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);box-shadow:inset 0 0 0 1px #8883,inset 0 1px 0 #fff5,0 6px 16px #0002}
+.gb:active,.btn:active{transform:scale(.95)}
+.gb.busy svg{animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.hero{flex:1;min-height:180px;max-height:350px;display:grid;place-items:center}
+#cat{width:min(62vw,250px);height:auto;border-radius:50%;display:block}
+.on #cat{box-shadow:0 0 70px 8px #FFD84D66}
+.st{text-align:center;margin-bottom:22px}
+.st h2{font-size:38px;line-height:1.15;letter-spacing:-.9px;display:flex;align-items:center;justify-content:center;gap:12px}
+.st i{width:16px;height:16px;border-radius:50%;background:var(--unk);flex:none}
+.on .st i{background:var(--on)}.off .st i{background:var(--off)}
+.st p{font-size:18px;color:var(--mu);margin-top:6px;min-height:1.35em}
+.card{background:var(--card);border-radius:26px;padding:15px 20px;margin-top:12px}
+.card small{display:block;font-size:14px;color:var(--mu);margin-top:2px}
+#dur{text-align:center}#dur b{font-size:22px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.btn{background:var(--tint);color:#fff;font-weight:600;font-size:16px;min-height:44px;padding:0 17px;border-radius:22px;flex:none}
+.tg{width:54px;height:44px;flex:none;position:relative}
+.tg::before{content:"";position:absolute;inset:6px 0;border-radius:16px;background:var(--on)}
+.tg::after{content:"";position:absolute;right:2px;top:8px;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 2px 5px #0003}
+button:disabled{opacity:.5}
+.ft{margin-top:auto;padding-top:20px;text-align:center;font-size:14px;color:var(--mu)}
+.ft small{display:block;font-size:11px;opacity:.6;margin-top:4px}
+#inst{text-align:center}
+#inst img{width:112px;height:112px;border-radius:25px;box-shadow:0 8px 20px #0003;margin:26px auto 18px;display:block}
+#inst>p{color:var(--mu);margin:8px 6px 18px}
+ol{list-style:none;padding:4px 18px!important;text-align:left}
+li{display:flex;align-items:center;gap:13px;min-height:66px;padding:9px 0;font-weight:500}
+li+li{border-top:1px solid var(--sep)}
+li small{font-weight:400}
+li>span{flex:1}li>b{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:16px;color:var(--tint);background:color-mix(in srgb,var(--tint) 13%,transparent)}
+li>svg{color:var(--tint);flex:none}
+.lnk{color:var(--tint);min-height:44px;margin-top:auto}
+@media(max-height:700px){#cat{width:170px}#inst img{width:84px;height:84px;border-radius:19px;margin:10px auto 12px}}
+@media(prefers-reduced-motion:reduce){.gb.busy svg{animation:none}}
+</style>
+</head>
+<body>
+<main id="app" class="unk" hidden>
+ <header><div><h1>Тю, є світло?</h1><small>Світло від міста</small></div>
+  <button class="gb" id="upd" aria-label="Оновити застосунок"><svg width="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5.5"/><path d="M12 7.5v8M8.7 12.4 12 15.7l3.3-3.3"/></svg></button></header>
+ <div class="hero" aria-hidden="true"><img id="cat" src="cat-unk.svg" width="200" height="200" alt=""></div>
+ <div class="st" role="status"><h2><i></i><span id="head">Дивимось…</span></h2><p id="joke"></p></div>
+ <div class="card" id="dur" hidden><b id="durT"></b><small id="durS"></small></div>
+ <div class="card row" id="push" hidden><div><b>Сповіщення</b><small id="pushT">тюкнемо, коли зникне чи з’явиться</small></div><button class="btn" id="pushB">Увімкнути</button></div>
+ <div class="ft"><span id="chk"></span><small id="ver"></small></div>
+</main>
+<main id="inst" hidden>
+ <img src="icon-192.png" alt="">
+ <h1>Тю, є світло?</h1>
+ <p>Показує, чи є світло від міста. Щоб не клацати вимикачем і не засмучуватись.</p>
+ <ol class="card">
+  <li><b>1</b><span>Натисни «Поділитися»<small>або спершу •••, якщо її не видно</small></span><svg width="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9H6v12h12V9h-2M12 15V2.5M8.5 6 12 2.5 15.5 6"/></svg></li>
+  <li><b>2</b><span>Вибери «На початковий екран»</span><svg width="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8v8M8 12h8"/></svg></li>
+  <li><b>3</b><span>Натисни «Додати»<small>і відкрий застосунок з екрана</small></span></li>
+ </ol>
+ <p style="font-size:14px;margin-top:14px">Без App Store, реєстрації й танців з бубном.<br>Відкрилось у Telegram чи Viber? Спершу «Відкрити в Safari».</p>
+ <button class="lnk" id="peek">Просто глянути, чи є світло</button>
+</main>
+<script src="ye.js?v=114"></script>
+</body>
+</html>

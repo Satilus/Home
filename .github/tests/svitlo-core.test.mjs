@@ -517,4 +517,50 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.ok(/Зазвичай під час відключень/.test(b), 'у «Докладніше» — середня витрата');
   n++; console.log('✓ Прогноз батареї: за поточного споживання і зазвичай');
 }
+{ /* v114: застосунок для друзів — лише «світло від міста», пуші після пушів квартири */
+  const { default: Wk, Mem, homeTick, cityShape, citySrc, FRIENDS_MAX, b64u } = await import('../../cloudflare/svitlo-worker.js');
+  const store = new Map(), obj = new Mem({ storage: { put: async o => { for (const [k, v] of Object.entries(o)) store.set(k, structuredClone(v)); }, get: async k => store.get(k) } });
+  const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const p256dh = b64u(await crypto.subtle.exportKey('raw', kp.publicKey)), auth = b64u(crypto.getRandomValues(new Uint8Array(16)));
+  const mk = id => ({ endpoint: 'https://web.push.apple.com/' + id, keys: { p256dh, auth } });
+  const kv = { push: JSON.stringify({ subs: [mk('owner')] }) }, sent = [], dead = new Set(); let tuya = 0;
+  const env = { TUYA_ID: 'x', TUYA_SECRET: 'y', MEM: { idFromName: n => n, get: () => ({ fetch: (u, init) => obj.fetch(new Request(u, init)) }) }, SV: { get: async k => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
+  const fetch0 = globalThis.fetch;
+  globalThis.fetch = async u => { u = String(u); if (/tuya/.test(u)) tuya++; const id = u.split('/').pop(); sent.push(id); return new Response(null, { status: dead.has(id) ? 410 : 201 }); };
+  const call = async (method, path, body) => { const r = await Wk.fetch(new Request('https://w.test' + path, { method, body: body ? JSON.stringify(body) : undefined }), env, { waitUntil() {} }); return { status: r.status, j: await r.json() }; };
+  try {
+    const dev = (name, cat, v, online = true) => ({ name, cat, online, v, u: {} }), T = Date.now();
+    const D = (apt, net) => [dev('Квартира', 'cz', { switch_1: true, cur_voltage: apt, cur_power: 340 }), dev('Мережа', 'zndb', { cur_voltage: net }), dev('Бойлер', 'cz', { switch_1: true, cur_power: 1900 })];
+    for (const id of ['f1', 'f2']) assert.equal((await call('POST', '/city/subscribe', { sub: mk(id) })).status, 200);
+    dead.add('fake'); assert.equal((await call('POST', '/city/subscribe', { sub: mk('fake') })).status, 502, 'вигадана адреса не займає місце');
+    assert.equal((await call('POST', '/city/subscribe', { sub: { ...mk('z'), endpoint: 'https://evil.test/z' } })).status, 400);
+    assert.equal(JSON.parse(kv.friends).subs.length, 2); assert.equal(JSON.parse(kv.push).subs.length, 1, 'друзі не потрапляють у підписки квартири');
+    sent.length = 0;
+    const tk = (dt, a, n) => homeTick(env, T + dt * 6e4, D(a, n), async () => {}, null, null);
+    await tk(-20, 230, 230); assert.deepEqual(sent, [], 'перший запуск — без пуша');
+    await tk(-17, 230, 0); await tk(-14, 230, 0);
+    assert.deepEqual(sent.splice(0), ['owner', 'f1', 'f2'], 'спершу пуш квартири, потім друзям');
+    await tk(-13, 0, 0); await tk(-12, 0, 0); assert.deepEqual(sent.splice(0), ['owner'], 'інвертор → темно: для друзів світла як не було, так і немає');
+    await tk(-11, 0, 230); assert.deepEqual(sent.splice(0), ['f1', 'f2'], 'місто дало світло, хоч у квартирі ще темно');
+    const H = store.get('H'); assert.equal(H.city, 'on');
+    store.set('rel', { at: T, net: { v: 230 }, apt: { v: 229, w: 340 } }); obj.m.clear();
+    const r = await call('GET', '/city');
+    assert.deepEqual(r.j, { success: true, s: 'on', since: T - 11 * 6e4, at: T }, 'назовні — лише стан, відколи й час перевірки');
+    dead.add('f1'); await tk(-9, 230, 0); await tk(-6, 230, 0); assert.deepEqual(JSON.parse(kv.friends).subs.map(s => s.endpoint.split('/').pop()), ['f2'], 'мертву підписку прибрано');
+    assert.equal(store.get('H').cityAt, T - 9 * 6e4, 'час зникнення — від першого заміру');
+    for (let i = 0; i < 8; i++) await call('POST', '/city/subscribe', { sub: mk('g' + i) });
+    assert.equal(JSON.parse(kv.friends).subs.length, FRIENDS_MAX); assert.equal((await call('POST', '/city/subscribe', { sub: mk('late') })).j.full, true);
+    await call('POST', '/city/unsubscribe', { endpoint: mk('g0').endpoint }); assert.equal(JSON.parse(kv.friends).subs.length, FRIENDS_MAX - 1);
+    assert.equal(cityShape(H, { at: T, devs: [dev('Квартира', 'cz', {}, false)] }, { at: T - 5 * 6e4, net: { v: 230 } }, T).s, 'unk', 'квартира не на зв\'язку — «немає даних», а не старий стан');
+    assert.equal(cityShape(H, { at: T, devs: D(230, 230) }, null, T).s, 'on'); assert.equal(cityShape(null, null, null, T).s, 'unk');
+    assert.equal(citySrc(D(230, 230), 'on'), null, 'звідки світло, невідомо — не вгадувати');
+    assert.equal((await call('GET', '/city/tuya')).status, 404); assert.equal(tuya, 0, 'Tuya не викликається');
+  } finally { globalThis.fetch = fetch0; }
+  const fs = (await import('node:fs')), rd = f => fs.readFileSync(new URL('../../ye/' + f, import.meta.url), 'utf8');
+  const page = rd('index.html') + rd('ye.js') + rd('sw.js') + rd('manifest.webmanifest');
+  assert.ok(!/Окланд|Повітряних|Дмитро|svitlo\.html|shared\.js|X-Key|\/tuya|\/home\//.test(page), 'у застосунку друзів немає адреси, імені й шляхів до даних квартири');
+  const ver = JSON.parse(fs.readFileSync(new URL('../../version.json', import.meta.url), 'utf8')).v;
+  assert.ok(rd('index.html').includes('ye.js?v=' + ver) && rd('sw.js').includes("'ye-v" + ver + "'"), 'версія ye/ — та сама, що у version.json');
+  n++; console.log('✓ Застосунок для друзів: лише світло від міста, пуші після пушів квартири');
+}
 console.log(`\nУсі ${n} перевірок пройдено.`);

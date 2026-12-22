@@ -9,6 +9,8 @@
 // 4) GET /tuya — стан домашніх пристроїв Tuya/Moes/Smart Life (лише читання; керування немає).
 //    Ключі хмарного проєкту Tuya — лише в секретах Cloudflare: TUYA_ID, TUYA_SECRET (необов'язково TUYA_HOST,
 //    за замовчуванням https://openapi.tuyaeu.com — дата-центр Central Europe). Назовні не віддаються id, ключі, IP.
+// 5) GET /city, POST /city/subscribe, POST /city/unsubscribe — застосунок для друзів «Тю, є світло?» (ye/): лише «світло від міста є / немає / невідомо»
+//    і відколи, без ключа й без жодних даних квартири; пуші друзям — після пушів квартири.
 // Розгортання: Cloudflare Workers Builds з wrangler.toml у корені репозиторію — автоматично після push.
 
 const API = 'https://portalbot.clientbot.space/api/light/status/';
@@ -30,6 +32,7 @@ export default {
     const cors = { 'Access-Control-Allow-Origin': ORIGINS.includes(origin) ? origin : ORIGINS[0], 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Key', Vary: 'Origin' };
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     const path = new URL(req.url).pathname;
+    if (path === '/city' || path.startsWith('/city/')) return await cityApi(req, env, path, cors);
     try {
       /* страховка: якщо щохвилинна перевірка давно не запускалась, запустити її зараз, у фоні */
       if (req.method === 'GET' && env.SV && (path === '/status' || path === '/history')) ctx.waitUntil((async () => { const st = await getJ(env, 'st'); if (!st || !st.checked || Date.now() - st.checked > 20 * 60e3) await tick(env); })().catch(() => {}));
@@ -219,15 +222,21 @@ async function recordDtek(env) {
   if (all && all[g.group]) await saveDtek(env, all[g.group]);
 }
 
+/* підписка пристрою: лише https-адреси відомих пуш-сервісів і правильні ключі; null — неправильна */
+function subOk(sub) {
+  const ep = sub ? String(sub.endpoint || '') : '';
+  let host = ''; try { const u = new URL(ep); if (u.protocol === 'https:') host = u.hostname; } catch (e) {}
+  if (!host || ep.length > 1000 || !PUSH_HOSTS.test(host) || !sub.keys || !/^[\w-]{80,100}$/.test(sub.keys.p256dh || '') || !/^[\w-]{16,32}$/.test(sub.keys.auth || '')) return null;
+  return { endpoint: ep, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } };
+}
 async function subscribe(req, env, cors) {
   const b = await req.json().catch(() => null);
-  const sub = b && b.sub, ep = sub && String(sub.endpoint || '');
-  let host = ''; try { const u = new URL(ep); if (u.protocol === 'https:') host = u.hostname; } catch (e) {}
-  if (!host || !PUSH_HOSTS.test(host) || !sub.keys || !/^[\w-]{80,100}$/.test(sub.keys.p256dh || '') || !/^[\w-]{16,32}$/.test(sub.keys.auth || '')) return json({ success: false, error: 'неправильна підписка' }, 400, cors);
+  const sub = subOk(b && b.sub), ep = sub && sub.endpoint;
+  if (!sub) return json({ success: false, error: 'неправильна підписка' }, 400, cors);
   const sec = Number(b.sec);
   if (!Number.isInteger(sec) || sec < 1 || sec > 99) return json({ success: false, error: 'неправильні налаштування' }, 400, cors);
   const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
-  P.subs = P.subs.filter(x => x.endpoint !== ep).concat([{ endpoint: ep, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, sec, at: Date.now() }]).slice(-20);
+  P.subs = P.subs.filter(x => x.endpoint !== ep).concat([{ ...sub, sec, at: Date.now() }]).slice(-20);
   await env.SV.put('push', JSON.stringify(P));
   return json({ success: true }, 200, cors);
 }
@@ -574,6 +583,8 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
   const bat = batIn !== undefined ? batIn : await getBat(env).catch(() => null);
   const devs = applyRelay(base, rel, now, bat);
   H.off ||= {}; H.low ||= {}; H.ecoOff ||= [];
+  /* світло від міста для друзів (v114): перший раз — з уже відомого джерела, без пуша */
+  if (!H.city && (H.src === 'grid' || H.src === 'inv')) { H.city = H.src === 'grid' ? 'on' : 'off'; H.cityAt = (H.city === 'off' && H.lostAt) || H.srcAt || now; }
   const raw = steadySrc(homeSrc(devs), H), apt = devs.find(d => kindOf(d) === 'apt');
   const boil = devs.find(d => kindOf(d) === 'boiler');
   /* зміна джерела — лише після двох однакових замірів поспіль (≈ 3 хв): одне хибне значення не вимкне бойлер і не дасть пуша.
@@ -650,11 +661,15 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
     const b = d.v && d.v.battery_percentage;
     if (typeof b === 'number') { if (b <= 20 && !H.low[d.name]) { msgs.push({ title: '🪫 Сідають батарейки', body: `«${d.name}» — ${b}%, час замінити`, tag: 'home-low-' + d.name.slice(0, 20) }); H.low[d.name] = true; } else if (b > 25 && H.low[d.name]) delete H.low[d.name]; }
   }
+  /* місто — лише коли джерело підтверджене (останній замір збігається з H.src) */
+  const city = raw && raw === H.src ? citySrc(devs, raw) : null, cityNew = !!(city && H.city && city !== H.city);
+  if (city && city !== H.city) { H.city = city; H.cityAt = go ? at : now; }
   const codes = await pushAll(env, msgs);
   /* журнал змін джерела для щоденного «диригента» (/home/diag): чи дійшов пуш — коди відповіді пуш-сервісів; пишеться разом зі зміною, без зайвих записів у KV */
   if (go && H.src) H.ev = [...(H.ev || []), { t: at, src: H.src, push: msgs.some(m => m.tag === 'home-src') ? codes : null }].slice(-30);
   if (JSON.stringify(H) !== before) await putJ(env, 'H', H).catch(() => {});
-  return { src, msgs };
+  if (cityNew) await cityPush(env, city, now).catch(() => {});   // друзям — після пушів квартири й запису стану
+  return { src, msgs, city: cityNew ? city : null };
 }
 /* розіслати пуші квартири всім підпискам; мертві підписки (404/410) прибрати */
 async function pushAll(env, msgs) {
@@ -668,18 +683,89 @@ async function pushAll(env, msgs) {
   return codes;
 }
 
+/* ---------- застосунок для друзів «Тю, є світло?» (v114, сторінка ye/) ----------
+   Назовні — лише { s: on|off|unk, since, at }: чи є світло від міста, відколи й коли востаннє перевірено. Ні батареї, ні споживання, ні приладів.
+   Tuya не викликається: беремо вже збережене (один запит до Mem). Підписки друзів — окремий ключ KV «friends», не більше FRIENDS_MAX. */
+export const FRIENDS_MAX = 5;
+const CITY_ON = ['Став чайник, поки дають!', 'Холодильник каже «дякую».', 'Заряджай усе, що заряджається.', 'Кіт милується лампочкою.', 'Пральна машина вже скучила.', 'Ліфт знову твій друг.'];
+const CITY_OFF = ['Кіт усе бачить, а ти ні.', 'Тю, знову вечеря при свічках.', 'Чайник просив не турбувати.', 'Холодильник не відкривай, хай спить.', 'Саме час згадати, де ліхтарик.', 'Світло вийшло, ключів не взяло.'];
+/* чи є світло від міста: у квартирі темно (none) — дивимось на лічильник «Мережа» (квартиру могли вимкнути вдома, а місто світить); on — звідки світло, невідомо */
+export function citySrc(devs, src) {
+  if (src === 'grid') return 'on';
+  if (src === 'inv') return 'off';
+  if (src !== 'none') return null;
+  const net = devs.find(d => kindOf(d) === 'net'); if (!net) return null;
+  if (!net.online) return 'off';
+  const v = voltOf(net); return v == null ? null : v > 100 ? 'on' : 'off';
+}
+/* дані живі, якщо реле ESP32 свіжі або «Квартира» на зв'язку в свіжому знімку Tuya; інакше — «невідомо», а не старий стан */
+export function cityShape(H, home, rel, now = Date.now()) {
+  const apt = home && (home.devs || []).find(d => kindOf(d) === 'apt');
+  const at = Math.max(rel && rel.at || 0, apt && apt.online ? home.at || 0 : 0) || null;
+  const live = relFresh(rel, now) || !!(apt && apt.online && now - home.at < PAGE_TTL);
+  const ok = live && H && (H.city === 'on' || H.city === 'off');
+  return { success: true, s: ok ? H.city : 'unk', since: ok ? H.cityAt || null : null, at };
+}
+async function cityApi(req, env, path, cors) {
+  try {
+    /* 30 одиниць за хвилину з IP, окремо від ключа керування: стан — 1, підписка — 6 (≈ 5 за хвилину) */
+    const post = req.method === 'POST', key = 'city:' + (post ? 'w:' : '') + (req.headers.get('CF-Connecting-IP') || 'none');
+    if (env.KEYRL && !(await env.KEYRL.limit({ key })).success) return json({ success: false, error: 'забагато запитів' }, 429, cors);
+    if (post && env.KEYRL) await env.KEYRL.limit({ key, delta: 5 }).catch(() => {});
+    if (req.method === 'GET' && path === '/city') {
+      const m = await memOp(env, null, ['H', 'home', 'rel']);
+      return json(cityShape(m.H, m.home, m.rel), 200, cors);
+    }
+    if (post && path === '/city/subscribe') return await citySub(req, env, cors);
+    if (post && path === '/city/unsubscribe') {
+      const b = await req.json().catch(() => null), ep = String(b && b.endpoint || ''), F = await getFriends(env), n = F.subs.length;
+      F.subs = F.subs.filter(x => x.endpoint !== ep);
+      if (F.subs.length !== n) await env.SV.put('friends', JSON.stringify(F));
+      return json({ success: true }, 200, cors);
+    }
+  } catch (e) { console.error('city:', String(e && e.message || e)); return json({ success: false, error: 'помилка сервера' }, 500, cors); }   // подробиць помилки назовні не віддаємо
+  return json({ success: false, error: 'немає такої адреси' }, 404, cors);
+}
+async function getFriends(env) { const F = await env.SV.get('friends', { type: 'json' }); return F && Array.isArray(F.subs) ? F : { subs: [] }; }
+async function citySub(req, env, cors) {
+  const b = await req.json().catch(() => null), sub = subOk(b && b.sub);
+  if (!sub) return json({ success: false, error: 'неправильна підписка' }, 400, cors);
+  const F = await getFriends(env), old = F.subs.find(x => x.endpoint === sub.endpoint);
+  if (old && old.keys.p256dh === sub.keys.p256dh && old.keys.auth === sub.keys.auth) return json({ success: true }, 200, cors);
+  if (!old && F.subs.length >= FRIENDS_MAX) return json({ success: false, full: true, error: 'усі місця зайняті' }, 409, cors);
+  /* вітальний пуш заодно перевіряє адресу: вигадана підписка не займе місце */
+  const code = await sendPush(sub, { title: '👋 Тю, домовились!', body: 'Тюкнемо, коли світло зникне чи з\'явиться.', tag: 'city-hi', url: './', icon: 'icon-192.png' }, await vapidKeys(env));
+  if (code < 200 || code >= 300) return json({ success: false, error: 'пуш не дійшов' }, 502, cors);
+  F.subs = F.subs.filter(x => x.endpoint !== sub.endpoint).concat([{ ...sub, at: Date.now() }]);
+  await env.SV.put('friends', JSON.stringify(F));
+  return json({ success: true }, 200, cors);
+}
+export function cityMsg(city, now = Date.now()) {
+  const L = city === 'on' ? CITY_ON : CITY_OFF;
+  return { title: city === 'on' ? '🟢 Тю, світло є!' : '🔴 Тю, світла немає', body: L[Math.floor(now / 6e4) % L.length], tag: 'city', url: './', icon: 'icon-192.png' };
+}
+async function cityPush(env, city, now) {
+  const F = await getFriends(env); if (!F.subs.length) return;
+  const v = await vapidKeys(env), msg = cityMsg(city, now);
+  const codes = await Promise.all(F.subs.slice(0, FRIENDS_MAX).map(s => sendPush(s, msg, v)));
+  /* журнал кодів (для «пуш не прийшов») і мертві підписки — одним записом; список перечитуємо, щоб не загубити щойно додану */
+  const dead = new Set(F.subs.filter((s, i) => codes[i] === 404 || codes[i] === 410).map(s => s.endpoint)), G = await getFriends(env);
+  G.subs = G.subs.filter(s => !dead.has(s.endpoint)); G.log = [...(G.log || []), { t: now, s: city, codes }].slice(-10);
+  await env.SV.put('friends', JSON.stringify(G));
+}
+
 /* ---------- щоденний «диригент» (з v104): GET /home/diag з окремим ключем лише для читання DIAG_KEY (нічим не керує).
    Одним запитом — усе, що треба для перевірки: свіжість OkLand, збій Tuya, джерело квартири й журнал змін із кодами пушів,
    батарея (знімок + крива заряду за добу), реле ESP32, кількість підписок і відключення з прогнозом часу роботи від батареї. */
 async function homeDiag(env, cors) {
   if (!env.SV) return json({ success: false, error: 'немає KV' }, 500, cors);
-  const [st, H, P, bat, rel] = await Promise.all([getJ(env, 'st'), getJ(env, 'H'), env.SV.get('push', { type: 'json' }), getBat(env).catch(() => null), getRel(env).catch(() => null)]);
+  const [st, H, P, bat, rel, F] = await Promise.all([getJ(env, 'st'), getJ(env, 'H'), env.SV.get('push', { type: 'json' }), getBat(env).catch(() => null), getRel(env).catch(() => null), getFriends(env)]);
   const s = st || {}, h = H || {};
   return json({ success: true, now: Date.now(),
     okland: { checked: s.checked || null, err: s.err || null, log: (s.log || []).slice(-10) },
     home: { src: h.src || null, srcAt: h.srcAt || null, pend: h.pend || null, err: h.err || null, eco: !!h.eco, ecoOff: h.ecoOff || [], off: h.off || {}, batLow: h.batLow || [], ev: h.ev || [], run: h.run || null, runs: h.runs || [] },
     bat: bat ? { at: bat.at, soc: bat.soc, v: bat.v, a: bat.a, w: bat.w, rem: bat.rem, full: bat.full, warn: bat.warn, soc24: bat.soc24 || [] } : null,
-    relay: rel || null, subs: ((P && P.subs) || []).length }, 200, cors);
+    relay: rel || null, subs: ((P && P.subs) || []).length, city: { s: h.city || null, at: h.cityAt || null, subs: F.subs.length, log: F.log || [] } }, 200, cors);
 }
 
 /* ---------- точність прогнозу «вистачить ≈ …» (з v104): на початку роботи від інвертора запам'ятовуємо заряд і прогноз тією ж формулою, що й картка
