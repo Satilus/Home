@@ -539,9 +539,9 @@ test('«Дім»: підлога й батарея однієї кімнати �
     const tk = (dt, a, n) => homeTick(env, T + dt * 6e4, D(a, n), async () => {}, null, null);
     await tk(-20, 230, 230); assert.deepEqual(sent, [], 'перший запуск — без пуша');
     await tk(-17, 230, 0); await tk(-14, 230, 0);
-    assert.deepEqual(sent.splice(0), ['owner', 'f1', 'f2'], 'спершу пуш квартири, потім друзям');
+    { const o = sent.splice(0); assert.deepEqual([o[0], ...o.slice(1).sort()], ['owner', 'f1', 'f2'], 'спершу пуш квартири, потім друзям'); }   // друзям — паралельно, порядок між ними довільний
     await tk(-13, 0, 0); await tk(-12, 0, 0); assert.deepEqual(sent.splice(0), ['owner'], 'інвертор → темно: для друзів світла як не було, так і немає');
-    await tk(-11, 0, 230); assert.deepEqual(sent.splice(0), ['f1', 'f2'], 'місто дало світло, хоч у квартирі ще темно');
+    await tk(-11, 0, 230); assert.deepEqual(sent.splice(0).sort(), ['f1', 'f2'], 'місто дало світло, хоч у квартирі ще темно');
     const H = store.get('H'); assert.equal(H.city, 'on');
     store.set('rel', { at: T, net: { v: 230 }, apt: { v: 229, w: 340 } }); obj.m.clear();
     const r = await call('GET', '/city');
