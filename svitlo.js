@@ -432,6 +432,17 @@ function dtekIntervals() {
 }
 /* ---------- вкладка «Графік» (YASNO через посередника /dtek) ---------- */
 const mm = m => pad(Math.floor(m / 60) % 24 === 0 && m >= 1440 ? 24 : Math.floor(m / 60)) + ':' + pad(m % 60);
+/* стани графіка: піктограма й колір (зелений — світло за графіком, помаранчевий — відключення за графіком, червоний — екстрені, сірий — графіка немає) */
+const CAL = '<rect x="3" y="4.5" width="18" height="16.5" rx="3.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>';
+const DS = {
+  on: { c: 'var(--on)', ct: 'var(--onT)', t: 'світло за графіком', ic: CAL + '<path d="m12.9 11.3-3.4 4.4h2.4l-.8 3.1 3.5-4.5h-2.4z" fill="currentColor" stroke-width="1"/>' },
+  off: { c: 'var(--bat)', ct: 'var(--batT)', t: 'відключення за графіком', ic: CAL + '<path d="m9.3 12.6 5.4 5.4M14.7 12.6l-5.4 5.4" stroke-width="2.4"/>' },
+  emerg: { c: 'var(--off)', ct: 'var(--offT)', t: 'екстрені відключення', ic: '<path d="M10.3 3.9 2.2 18a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.6M12 17.2h.01" stroke-width="2.6"/>' },
+  none: { c: 'var(--on)', ct: 'var(--onT)', t: 'без відключень', ic: CAL + '<path d="m8.6 15.2 2.4 2.4 4.4-4.6" stroke-width="2.4"/>' },
+  wait: { c: 'var(--unk)', ct: 'var(--muted)', t: 'графіка ще немає', ic: CAL + '<path d="M8.2 15.2h.01M12 15.2h.01M15.8 15.2h.01" stroke-width="2.8"/>' }
+};
+const dsIcon = k => `<span class="dsi" style="--c:${DS[k].c}">${svg(DS[k].ic)}</span>`;
+const dsLine = (k, t) => `<div class="dsl">${dsIcon(k)}<span>${t}</span></div>`;
 const DST = {
   ScheduleApplies: 'Діє графік відключень',
   WaitingForSchedule: 'Графік ще не опубліковано',
@@ -462,38 +473,38 @@ function renderDtek() {
   const td = sc.today, iv = dtekIntervals(), cur = iv.outs.find(o => o.s <= now && now < o.e), next = iv.outs.find(o => o.s > now);
   const at = t => (dayStart(t) !== dayStart(now) ? 'завтра о ' : 'о ') + hm(t);
   /* верхня картка — та сама анатомія, що й на «Домі» та «Моніторингу»: крапка з підписом, заголовок з уточненням, велике число */
-  const card = (c, title, em, big, cap, extra = '', to = '') => `<div class="box stc dtimer" style="--c:${c};--ct:${c === 'var(--on)' ? 'var(--onT)' : 'var(--dkT)'}"${to ? ` data-to="${to}"` : ''}>
-    <div class="st-top"><i></i>Черга ${esc(d.group || '—')}</div>
-    <h2>${title}${em ? ` <em>${em}</em>` : ''}</h2>
-    ${big ? `<div class="hm-pow"><b id="dtv"${extra}>${big}</b><span>${cap}</span></div>` : cap ? `<div class="st">${cap}</div>` : ''}
+  const card = (st, title, em, big, cap, to = '') => `<div class="box stc dtimer" style="--c:${DS[st].c};--ct:${DS[st].ct}"${to ? ` data-to="${to}"` : ''}>
+    <div class="st-top">${dsIcon(st)}Черга ${esc(d.group || '—')}</div>
+    <h2${em ? '' : ' class="tint"'}>${title}${em ? ` <em>${em}</em>` : ''}</h2>
+    ${big ? `<div class="hm-pow"><b id="dtv">${big}</b><span>${cap}</span></div>` : cap ? `<div class="st">${cap}</div>` : ''}
   </div>`;
   let head;
-  if (iv.emergency) head = card('var(--dk)', 'Екстрені відключення', '', '', 'Графік не діє: світло можуть вимкнути раптово');
-  else if (cur) head = card('var(--dk)', 'Світла немає', 'за графіком', clock(cur.e - now), `до увімкнення<br>${at(cur.e)}`, ' style="color:var(--onT)"', cur.e);
-  else if (next) head = card('var(--on)', 'Світло є', 'за графіком', clock(next.s - now), `до відключення<br>${at(next.s)} – ${hm(next.e)}`, next.s - now < 3600e3 ? ' style="color:var(--batT)"' : '', next.s);
-  else {
-    const hadToday = outs.some(o => dayStart(o.s) === dayStart(now));
-    head = card('var(--on)', hadToday ? 'До кінця дня відключень немає' : 'Відключень не заплановано', '', '', sc.tomorrow && sc.tomorrow.status === 'WaitingForSchedule' ? 'Графік на завтра ще не опубліковано' : td ? esc(DST[td.status] || '') : '');
-  }
+  const wait2 = sc.tomorrow && sc.tomorrow.status === 'WaitingForSchedule' ? '<br>Графік на завтра ще не опубліковано' : '';
+  if (iv.emergency) head = card('emerg', 'Екстрені відключення', '', '', 'Графік не діє: світло можуть вимкнути раптово');
+  else if (cur) head = card('off', 'Світла немає', 'за графіком', clock(cur.e - now), `до увімкнення<br>${at(cur.e)}`, cur.e);
+  else if (next) head = card('on', 'Світло є', 'за графіком', clock(next.s - now), `до відключення<br>${at(next.s)} – ${hm(next.e)}`, next.s);
+  else if (!td || (td.status === 'WaitingForSchedule' && !outs.length)) head = card('wait', 'Графіка ще немає', '', '', 'ДТЕК ще не опублікував його на сьогодні');
+  else head = card('none', 'Світло є', 'за графіком', '', (outs.some(o => dayStart(o.s) === dayStart(now)) ? 'Сьогодні відключень більше немає' : 'Відключень не заплановано') + wait2);
   $('#place').textContent = `Черга ${d.group || '—'}${d.address ? ' · ' + d.address.replace(/^просп\.\s*/i, '') : ''}`;
   let h = head;
   /* екстрені: погодинної таблиці немає, замість неї — справжній стан секції (v115) */
   if (iv.emergency) {
     const S = ((status && status.sections) || []).find(x => x.id === Number(cfg().sec)), kk = S ? kind(S.group, S.state) : 'unk', r = S && runStart(S.id);
     if (S) h += `<h2 class="sec">Насправді зараз</h2><div class="box stc" style="--c:${G[kk].c};--ct:${G[kk].ct}">
-      <div class="st-top"><i></i>${esc(S.name)}</div>
+      <div class="st-top"><span class="dsi" style="--c:${G[kk].c}">${svg(G[kk].ic)}</span>${esc(S.name)}</div>
       <h2>${G[kk].t}${kk === 'on' ? ' <em>від мережі</em>' : kk === 'battery' ? ' <em>на батареях</em>' : ''}</h2>
       ${r ? `<div class="hm-pow"><b>${(r.exact ? '' : 'понад ') + dur(now - r.t)}</b><span>${kk === 'on' ? 'зі світлом' : kk === 'unk' ? 'без даних' : 'без світла'}<br>${r.exact ? 'з' : 'щонайменше з'} ${when(r.t)}</span></div>` : ''}
     </div>`;
-    if (!days.some(x => x.day.status !== 'EmergencyShutdowns')) h += `<h2 class="sec">${days.length > 1 ? 'Сьогодні й завтра' : 'Сьогодні'}</h2><div class="box"><div class="dstat" style="margin:0">Погодинний графік з'явиться, щойно ДТЕК скасує екстрені відключення.</div></div>`;
+    if (!days.some(x => x.day.status !== 'EmergencyShutdowns')) h += `<h2 class="sec">${days.length > 1 ? 'Сьогодні й завтра' : 'Сьогодні'}</h2><div class="box">${dsLine('emerg', 'Погодинний графік з\'явиться, щойно ДТЕК скасує екстрені відключення.')}</div>`;
   }
   /* кожна доба — смуга з 48 півгодин: червоні — відключення за графіком, синя риска — зараз */
   for (const x of days) {
     if (iv.emergency && x.day.status === 'EmergencyShutdowns') continue;
     const d0 = dayStartOf(x.day), sl = (x.day.slots || []).filter(z => z.type === 'Definite');
     h += `<h2 class="sec">${x.label}${d0 != null ? ' · ' + new Date(d0).getDate() + '.' + pad(new Date(d0).getMonth() + 1) : ''}</h2><div class="box">`;
-    if (!sl.length && x.day.status === 'WaitingForSchedule') { h += '<div class="dstat" style="margin:0">ДТЕК ще не опублікував графік на цей день. Зазвичай він з\'являється ввечері.</div></div>'; continue; }
-    if (x.day.status === 'EmergencyShutdowns') { h += `<div class="dstat" style="margin:0">${esc(DST.EmergencyShutdowns)}</div></div>`; continue; }
+    if (!sl.length && x.day.status === 'WaitingForSchedule') { h += dsLine('wait', 'ДТЕК ще не опублікував графік на цей день. Зазвичай він з\'являється ввечері.') + '</div>'; continue; }
+    if (x.day.status === 'EmergencyShutdowns') { h += dsLine('emerg', esc(DST.EmergencyShutdowns)) + '</div>'; continue; }
+    if (!sl.length && ['NoOutages', 'ScheduleApplies'].includes(x.day.status)) { h += dsLine('none', DST.NoOutages) + '</div>'; continue; }
     if (x.day.status && x.day.status !== 'ScheduleApplies') h += `<div class="dstat">${esc(DST[x.day.status] || x.day.status)}</div>`;
     const nowMin = x.k === 'today' && d0 != null ? (now - d0) / 60e3 : -1;
     const pc = m => (Math.max(0, Math.min(1440, m)) / 1440 * 100).toFixed(3) + '%';

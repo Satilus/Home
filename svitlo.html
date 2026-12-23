@@ -396,6 +396,12 @@ body::before{display:none!important}
 .hm-pow{flex-wrap:wrap;row-gap:4px}.hm-pow b,.stc h2 em{white-space:nowrap}
 .kpis{grid-template-columns:repeat(auto-fit,minmax(clamp(70px,calc(70px + (1rem - 17px)*20),150px),1fr))}   /* великий текст iPhone → 2 колонки */
 .pw-ring{width:clamp(72px,4.2rem,92px);height:clamp(72px,4.2rem,92px)}
+/* піктограми станів графіка — плитка 32 px, як у рядках інверторів; від'ємний відступ зберігає вирівнювання v106 */
+.dsi{flex:none;width:32px;height:32px;border-radius:var(--r8);display:flex;align-items:center;justify-content:center;background:var(--c);color:#fff}
+.dsi svg{width:22px;height:22px}
+.stc .st-top .dsi{margin:-8px 2px -4px 0}
+.stc h2.tint{color:var(--ct)}
+.dsl{display:flex;align-items:center;gap:12px;font-size:var(--f15);color:var(--muted)}
 /* v115 — за дизайн-аудитом: текстові відтінки, 44 px для натискання, порожні стани з однією дією */
 .testbtn,.tbtn,.step button,.tabbar button[aria-pressed=true],#batDet summary,.tlv-old summary,.navback,.note a,.thopt .chk{color:var(--tintT)}
 .tlv-all summary{color:var(--ink)}
