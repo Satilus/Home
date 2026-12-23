@@ -62,7 +62,7 @@
   /* потік енергії так, як у щитку: Мережа → АВР → Дім (АВР — кольором активного джерела); АКБ (разом з інвертором MUST, окремо його не малюємо — вибір користувача) заряджається від мережі, а без неї живить АВР.
      Активні лінії — кольором джерела (мережа — фіолетова, інвертор — жовта), пунктир біжить у напрямку потоку */
   function flow(d) {
-    const w = v => v >= 1000 ? r1(v / 1000) + ' кВт' : Math.round(v) + ' Вт';
+    const w = W;   // один формат потужності на всьому екрані (v115)
     const unk = d.city == null, city = !!d.city, home = d.load > 0 || city || d.batW < 0;
     const chg = city && d.batW > 0, dis = !city && d.batW < 0;
     const src = city ? 'g' : unk ? '' : dis || home ? 'b' : '';
@@ -102,8 +102,8 @@
   }
 
   /* ---------- головний індикатор (спільний для «Моніторингу» і «Дому»): плаский об'ємний прямокутник ----------
-     k: on — мережа (зелена смуга з вилкою, пульсує); battery — від батарей секції (форма батареї, жовта заливка за pct, < 20 % червона);
-     inv — квартира від домашнього інвертора: жовта заливка за зарядом домашньої батареї (ESP32), без заряду — лише жовта рамка; off — порожня батарея з червоною рамкою; unk — сіра смуга */
+     k: on — мережа (зелена смуга з вилкою, пульсує); battery — від батарей секції (форма батареї, помаранчева заливка за pct, < 20 % червона);
+     inv — квартира від домашнього інвертора: помаранчева заливка за зарядом домашньої батареї (ESP32), без заряду — лише рамка; off — порожня батарея з червоною рамкою; unk — сіра смуга */
   const IG = {
     plug: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z" fill="currentColor"/><path d="M12 17v5"/></svg>',
     bolt: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.6 2 5 13.4h6.1L9.9 22 19 10.3h-6.2z"/></svg>',
@@ -131,7 +131,7 @@
     if (!d.u[c]) while (x > 400) x /= 10; return x; };
   const amps = d => { const x = d.v.cur_current; if (!isNum(x)) return null; return d.u.cur_current === 'A' ? x : x / 1000; };
   const watts = d => isNum(d.v.cur_power) ? d.v.cur_power : null;
-  const W = x => x == null ? '—' : x >= 1000 ? nf(x / 1000, 2) + ' кВт' : Math.round(x) + ' Вт';
+  const W = x => x == null ? '—' : x >= 1000 ? nf(x / 1000, 1) + ' кВт' : Math.round(x) + ' Вт';
   const deg = x => x == null ? '—' : nf(x) + '°';
   /* кімната з назви пристрою: «Підлога ванна», «Батарея у ванній», «Тепла підлога у ванній кімнаті» → одна кімната «Ванна».
      Ключ групи — основи слів (перші 4 літери), тож відмінки, прийменники й слово «кімната» не розділяють кімнату. */
@@ -183,10 +183,27 @@
   }
   let detOpen = false; const openRooms = new Set();   // розгорнуті кімнати лишаються розгорнутими між оновленнями   // «Докладніше про батарею» лишається відкритим між щохвилинними оновленнями
   if (typeof document !== 'undefined') document.addEventListener('toggle', e => { const t = e.target; if (!t) return; if (t.id === 'batDet') detOpen = t.open; else if (t.classList && t.classList.contains('room')) { if (t.open) openRooms.add(t.dataset.room); else openRooms.delete(t.dataset.room); } }, true);
-  function realHtml(T, kind, now = Date.now()) {
-    if (!T) return '<div class="box muted">Завантаження даних квартири…</div>';
-    if (!T.success && T.locked) return '<div class="box muted">Дані квартири видно лише з ключем керування — введи його в «Налаштуваннях → Керування квартирою».</div>';
-    if (!T.success) return T.configured === false ? '' : `<div class="box muted">Не вдалося отримати дані Smart Life${T.error ? ': ' + esc(T.error) : ''}.</div>`;
+  /* порожній стан: одна причина й одна дія (v115) */
+  const empty = (t, p, id, btn) => `<div class="box empt"><b>${esc(t)}</b><p>${esc(p)}</p><button class="testbtn" id="${id}">${btn}</button></div>`;
+  /* попередження: список під карткою батареї, кількість — у підзаголовку «Дому» (v115) */
+  function warnings(T, now = Date.now()) {
+    if (!T || !T.success) return [];
+    const D = (T.devices || []).map(parse);
+    const warn = [];
+    for (const d of D) {
+      if (d.type === 'hub' && d.online) continue;
+      /* v112: лічильник «Мережа» стоїть до АВР і живиться від міста — під час відключення (батарея розряджається) він і має мовчати */
+      if (!d.online && d.type === 'net' && T.battery && now - T.battery.at < 3 * 6e4 && T.battery.a < -1) continue;
+      if (!d.online) warn.push(`«${d.name}» не на зв'язку`);
+      if (isNum(d.v.battery_percentage) && d.v.battery_percentage <= 20) warn.push(`«${d.name}»: батарейки ${d.v.battery_percentage}% — час замінити`);
+      /* fault термоголовок («battery_temp_fault») не показуємо: прошивка тримає його постійно, на екранах помилок немає (16.12.2026) */
+    }
+    return warn;
+  }
+  function realHtml(T, kind, now = Date.now(), fail = false) {
+    if (!T) return fail ? empty('Немає зв\'язку з квартирою', 'Дані з\'являться самі, щойно повернеться інтернет.', 'retryHome', 'Спробувати ще') : '<div class="skel" role="img" aria-label="Завантаження даних квартири"></div>';
+    if (!T.success && T.locked) return empty('Потрібен ключ керування', 'Без нього не видно квартиру й батарею. Ключ вводиться один раз на цьому пристрої.', 'goKey', 'Ввести ключ');
+    if (!T.success) return T.configured === false ? '' : empty('Квартира не відповідає', 'Не вдалося отримати дані Smart Life' + (T.error ? ': ' + T.error : '') + '.', 'retryHome', 'Спробувати ще');
     const D = (T.devices || []).map(parse), ctrl = !!(T.ctrl && window.SvitloCtrl && window.SvitloCtrl());
     const apt = D.find(d => d.type === 'apt'), net = D.find(d => d.type === 'net'), boil = D.find(d => d.type === 'boiler');
     let out = '';
@@ -198,14 +215,17 @@
       const st = !apt.online ? ['unk', 'Немає зв\'язку з реле'] : !on ? ['off', 'Світла немає'] : city === false ? ['inv', 'Світло є', 'від інвертора'] : ['on', 'Світло є', city ? 'від мережі' : ''];
       const p = watts(apt);
       const col = { on: 'var(--on)', inv: 'var(--bat)', off: 'var(--off)', unk: 'var(--unk)' }[st[0]];
-      out += `<div class="box stc hm-apt" style="--c:${col}">
+      const colT = { on: 'var(--onT)', inv: 'var(--batT)', off: 'var(--offT)', unk: 'var(--muted)' }[st[0]];
+      out += `<div class="box stc hm-apt" style="--c:${col};--ct:${colT}">
         <div class="st-top"><i></i>Квартира</div>
         <h2>${st[1]}${st[2] ? ` <em>${st[2]}</em>` : ''}</h2>
         ${apt.online && on ? `<div class="hm-pow"><b>${esc(W(p))}</b><span>споживає квартира${v != null ? '<br>' + nf(v, 0) + ' В' : ''}</span></div>` : ''}
         ${ind(st[0], st[0] === 'inv' && batFresh(T, Date.now()) ? T.battery.soc : null, st[1] + (st[2] ? ' ' + st[2] : ''), st[0] === 'on' && city == null ? 'Світло є' : '')}
       </div>`;
     }
-    out += SPLIT;   // усе нижче (бойлер, кімнати, попередження) — у самому низу вкладки
+    out += SPLIT;
+    const warn = warnings(T, now);
+    if (warn.length) out += `<h2 class="sec" id="warnH">Увага</h2><div class="box hm-warn">${warn.map(w => `<p>${esc(w)}</p>`).join('')}</div>`;   // усе нижче (бойлер, кімнати, попередження) — у самому низу вкладки
     /* бойлер */
     if (boil) {
       const p = watts(boil), onb = boil.v.switch_1 === true || boil.v.switch === true;
@@ -226,7 +246,7 @@
         const main = air != null ? air : fl ? tC(fl.v.temp_current) : null;
         const parts = [];
         if (fl) parts.push('підлога ' + (fl.v.switch ? deg(tC(fl.v.temp_current)) + ' → ' + deg(tC(fl.v.temp_set)) : 'вимк.'));
-        if (trv) parts.push('батарея ' + (trv.v.switch === false ? 'вимк.' : '→ ' + deg(tC(trv.v.temp_set))));
+        if (trv) parts.push('радіатор ' + (trv.v.switch === false ? 'вимк.' : '→ ' + deg(tC(trv.v.temp_set))));
         if (sen && isNum(sen.v.va_humidity)) parts.push('вологість ' + sen.v.va_humidity + '%');
         const heat = (fl && fl.v.switch) || (trv && trv.v.switch !== false);
         const row = `<div class="irow" style="--bc:${heat ? 'var(--bat)' : 'var(--tint)'}"><span class="ic">${trv ? ICON.radiator : fl ? ICON.floor : ICON.sensor}</span><div class="bd"><b>${esc(room)}</b><small>${esc(parts.join(' · '))}</small></div><div class="hv hm-t">${deg(main)}</div></div>`;
@@ -235,27 +255,16 @@
         /* керування кімнатою: розгортається натисканням; температура кроком 1° (підлога) / 0,5° (батарея) */
         const line = d => { const t = tC(d.v.temp_set), st = d.type === 'floor' ? 1 : 0.5, on = d.v.switch !== false;
           const val = x => Math.round(Math.max(5, Math.min(35, x)) * 10) / 10;
-          return `<div class="rc"><span class="rc-n">${d.type === 'floor' ? 'Підлога' : 'Батарея'}</span>
+          return `<div class="rc"><span class="rc-n">${d.type === 'floor' ? 'Підлога' : 'Радіатор'}</span>
             <span class="step"><button data-cmd="temp_set" data-name="${esc(d.name)}" data-val="${val(t - st)}" aria-label="Холодніше"${t == null ? ' disabled' : ''}>−</button><b>${deg(t)}</b><button data-cmd="temp_set" data-name="${esc(d.name)}" data-val="${val(t + st)}" aria-label="Тепліше"${t == null ? ' disabled' : ''}>+</button></span>
-            <button class="sw" role="switch" aria-checked="${on}" aria-label="${d.type === 'floor' ? 'Підлога' : 'Батарея'} — ${esc(room)}" data-cmd="switch" data-name="${esc(d.name)}"></button></div>`; };
+            <button class="sw" role="switch" aria-checked="${on}" aria-label="${d.type === 'floor' ? 'Підлога' : 'Радіатор'} — ${esc(room)}" data-cmd="switch" data-name="${esc(d.name)}"></button></div>`; };
         return `<details class="room"${openRooms.has(rk) ? ' open' : ''} data-room="${esc(rk)}"><summary>${row}</summary><div class="rctl">${cdev.map(line).join('')}</div></details>`;
       };
-      for (const [g, title] of [['trv', 'Батареї'], ['floor', 'Тепла підлога'], ['sensor', 'Датчики']]) {
+      for (const [g, title] of [['trv', 'Радіатори'], ['floor', 'Тепла підлога'], ['sensor', 'Датчики']]) {
         const list = [...rooms].filter(([rk]) => rk.startsWith(g + '|'));
         if (list.length) out += `<h2 class="sec">${title}</h2><div class="ilist hm-list">${list.map(rowOf).join('')}</div>`;
       }
     }
-    /* попередження */
-    const warn = [];
-    for (const d of D) {
-      if (d.type === 'hub' && d.online) continue;
-      /* v112: лічильник «Мережа» стоїть до АВР і живиться від міста — під час відключення (батарея розряджається) він і має мовчати */
-      if (!d.online && d.type === 'net' && T.battery && now - T.battery.at < 3 * 6e4 && T.battery.a < -1) continue;
-      if (!d.online) warn.push(`«${d.name}» не на зв'язку`);
-      if (isNum(d.v.battery_percentage) && d.v.battery_percentage <= 20) warn.push(`«${d.name}»: батарейки ${d.v.battery_percentage}% — час замінити`);
-      /* fault термоголовок («battery_temp_fault») не показуємо: прошивка тримає його постійно, на екранах помилок немає (16.12.2026) */
-    }
-    if (warn.length) out += `<h2 class="sec">Увага</h2><div class="box hm-warn">${warn.map(w => `<p>${esc(w)}</p>`).join('')}</div>`;
     const lows = D.filter(d => isNum(d.v.battery_percentage)).map(d => `${d.room || d.name} ${d.v.battery_percentage}%`);
     out += `<p class="note">Дані Smart Life · ${hm(T.at || Date.now())}${lows.length ? ' · батарейки: ' + esc(lows.join(', ')) : ''}</p>`;
     return out;
@@ -263,15 +272,16 @@
 
   /* демо інвертора й батареї показуємо лише тоді, коли з'являться справжні дані від ESP32 (T.battery) — вигадані числа поруч зі справжніми плутають */
   const SHOW_DEMO = false;
-  function html(kind, segs, now, T) {
-    const real = realHtml(T, kind, now);
+  function html(kind, segs, now, T, fail) {
+    const real = realHtml(T, kind, now, fail);
     if (!SHOW_DEMO && !(T && T.battery)) {
       const [top, bottom = ''] = real.split(SPLIT);
-      return top + `<h2 class="sec">Батарея</h2><div class="box muted hm-pw-soon">Заряд батареї, потоки енергії й комірки з'являться тут, коли до інвертора MUST підключимо ESP32.</div>` + bottom;
+      return top + (T && T.success ? '<h2 class="sec">Батарея</h2><div class="box muted hm-pw-soon">ESP32 ще не передав даних батареї. Вони з\'являться самі, щойно плата вийде на зв\'язок.</div>' : '') + bottom;
     }
     const d = T && T.battery ? realBat(T, kind, now) : demo(kind, segs, now);
-    const col = d.stale ? 'var(--unk)' : d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
-    const mode = d.stale ? ['Немає зв\'язку з батареєю', 'var(--unk)'] : { charge: ['Батарея заряджається', 'var(--on)'], grid: ['Батарея повна', 'var(--on)'], idle: ['Батарея очікує', 'var(--on)'], battery: ['Батарея віддає енергію', 'var(--bat)'] }[d.mode];
+    /* робота від батареї — скрізь помаранчева: смуга, кільце й напис (v115) */
+    const col = !d.stale && d.soc > 20 && (d.batW < 0 || d.onInv) ? 'var(--bat)' : d.stale ? 'var(--unk)' : d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
+    const mode = d.stale ? ['Немає зв\'язку з батареєю', 'var(--unk)'] : { charge: ['Батарея заряджається', 'var(--onT)'], grid: ['Батарея повна', 'var(--onT)'], idle: ['Батарея очікує', 'var(--onT)'], battery: ['Батарея віддає енергію', 'var(--batT)'] }[d.mode];
     /* час роботи від батареї (з v98): під час розряду — за поточним розрядом; від мережі — скільки протримається квартира за її поточного споживання (ККД інвертора ≈ 90 %) */
     /* час роботи (з v103): енергія в батареї (А·год × В) ÷ скільки бере інвертор — споживання квартири за реле ÷ ККД 0,93 + ≈ 40 Вт
        власних потреб інвертора ≈ 40 Вт (як batDraw у Worker); без даних реле — за розрядом батареї */
@@ -307,7 +317,7 @@
           ${kv('Заряд', nf(d.remain) + ' з ' + nf(d.full, 0) + ' А·год')}${kv('Напруга', nf(d.volt, 2) + ' В')}${kv('Струм', (d.amp > 0 ? '+' : '') + nf(d.amp, 1) + ' А')}${kv('Потужність', (d.batW > 0 ? '+' : '') + Math.round(d.batW) + ' Вт')}${useLoad && (d.batW < 0 || d.onInv) ? kv('Бере інвертор (оцінка)', '≈ ' + Math.round(draw) + ' Вт') : ''}${useLoad && !(d.batW < 0 || d.onInv) ? kv('Прогноз без світла — квартира', '≈ ' + W(fut) + (d.ecoW > 20 ? ', бойлер вимкне економ-режим' : '')) : ''}${d.typ ? kv('Зазвичай під час відключень', '≈ ' + nf(d.typ.ah) + ' А·год за год · ' + d.typ.n + ' відкл.') : ''}${fact ? kv('За фактом, остання година', '≈ ' + Math.round(fact) + ' Вт') : ''}${d.temp != null ? kv('Температура', (d.temps && d.temps.length > 1 ? nf(Math.min(...d.temps)) + '…' : '') + nf(d.temp) + ' °C') : ''}${d.cycles != null ? kv('Цикли заряду', d.cycles) : ''}
           <div class="pw-h">Комірки</div>
           <div class="cells">${d.cells.map((v, i) => `<div class="cell${v === vmin ? ' lo' : v === vmax ? ' hi' : ''}"><i style="--h:${Math.max(8, Math.min(100, (v - 3.0) / 0.45 * 100))}%"></i><b>${v.toFixed(3)}</b><small>${i + 1}</small></div>`).join('')}</div>
-          <div class="cdelta">Різниця між комірками <b style="color:${delta <= 30 ? 'var(--on)' : delta <= 80 ? 'var(--bat)' : 'var(--off)'}">${delta} мВ</b> · ${delta <= 30 ? 'збалансовано' : 'BMS вирівнює'}</div>
+          <div class="cdelta">Різниця між комірками <b style="color:${delta <= 30 ? 'var(--onT)' : delta <= 80 ? 'var(--batT)' : 'var(--offT)'}">${delta} мВ</b> · ${delta <= 30 ? 'збалансовано' : 'BMS вирівнює'}</div>
           ${d.soc24 && d.soc24.length > 1 ? `<div class="pw-h">Заряд за добу</div>${spark(d.soc24, now)}` : ''}
           <p class="pw-n">«+» — батарея заряджається, «−» — віддає енергію. Дані батареї — від її BMS через ESP32${d.demo ? '' : ', оновлено о ' + hm(d.at)}. Мережу й споживання дому видно з реле «Мережа» і «Квартира»: сам інвертор поки не читаємо. Інвертор MUST PV18-3024 VPM (3 кВт, 24 В) · батарея MUST LP16-24100 (LiFePO4 25,6 В 100 А·год, 8 комірок).</p>
         </div>
@@ -316,5 +326,5 @@
     ` + bottom;
   }
 
-  window.SvitloHome = { html, demo, parse, realHtml, ind, roomOf };
+  window.SvitloHome = { warnings, html, demo, parse, realHtml, ind, roomOf };
 })();

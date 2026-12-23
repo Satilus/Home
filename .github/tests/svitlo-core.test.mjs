@@ -394,7 +394,7 @@ await (async () => {
   const hEco1 = window.SvitloHome.html('on', [], now, { success: true, eco: true, devices: [{ ...apt, v: { ...apt.v, cur_power: 1159 } }, boil], battery: bat });
   assert.ok(/без світла — на ≈ 4 год 31 хв/.test(hEco1) && /≈ 400 Вт, бойлер вимкне економ-режим/.test(hEco1), 'v109: економ-режим вимкне бойлер — його немає в прогнозі');
   const hEco2 = window.SvitloHome.html('on', [], now, { success: true, eco: false, devices: [{ ...apt, v: { ...apt.v, cur_power: 1159 } }, boil], battery: bat });
-  assert.ok(/≈ 1,16 кВт/.test(hEco2) && !/бойлер вимкне/.test(hEco2), 'без економ-режиму бойлер лишається в прогнозі');
+  assert.ok(/≈ 1,2 кВт/.test(hEco2) && !/бойлер вимкне/.test(hEco2), 'без економ-режиму бойлер лишається в прогнозі');
   /* 19.12 12:10: 87 А·год, квартира 182 Вт, BMS показує лише −22 Вт — рахуємо за квартирою: 87×26,5 ÷ (182/0,93+35) ≈ 10 год */
   const h4 = window.SvitloHome.html('on', [], now, { success: true, devices: [{ ...apt, v: { ...apt.v, cur_power: 182 } }], battery: { ...bat, soc: 87, rem: 87, a: -0.83, w: -22 } });
   assert.ok(/вистачить ≈ 9 год 4\d хв/.test(h4) && /при споживанні 182 Вт/.test(h4), 'малий розряд BMS не роздуває прогноз');
@@ -463,7 +463,7 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.equal(ds[3].roomKey, ds[4].roomKey); assert.notEqual(ds[0].roomKey, ds[3].roomKey);
   const mk = (name, cat, v) => ({ name, cat, online: true, v, u: {} });
   const h = window.SvitloHome.realHtml({ success: true, devices: [mk('Підлога Кухня', 'wk', { switch: false }), mk('Батарея Кухня вітальня', 'wkf', { switch: true, temp_set: 16 }), mk('Датчик Кухня вітальня', 'wsdcg', { va_temperature: 21 })] }, 'on');
-  assert.ok(h.indexOf('>Батареї<') > -1 && h.indexOf('>Батареї<') < h.indexOf('>Тепла підлога<'), 'спершу батареї, потім підлога');
+  assert.ok(h.indexOf('>Радіатори<') > -1 && h.indexOf('>Радіатори<') < h.indexOf('>Тепла підлога<'), 'спершу радіатори, потім підлога');
   assert.ok(!h.includes('>Датчики<'), 'датчик кімнати — у рядку її батареї');
 });
 
@@ -562,5 +562,21 @@ test('«Дім»: підлога й батарея однієї кімнати �
   const ver = JSON.parse(fs.readFileSync(new URL('../../version.json', import.meta.url), 'utf8')).v;
   assert.ok(rd('index.html').includes('ye.js?v=' + ver) && rd('sw.js').includes("'ye-v" + ver + "'"), 'версія ye/ — та сама, що у version.json');
   n++; console.log('✓ Застосунок для друзів: лише світло від міста, пуші після пушів квартири');
+}
+{ /* v115 — дизайн-аудит: порожні стани з дією, попередження під батареєю, один колір і один формат чисел */
+  const now = Date.now(), SH = window.SvitloHome;
+  const apt = { name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 230, cur_power: 1184, switch_1: true }, u: { cur_voltage: 'V' } };
+  const net = { name: 'Мережа', cat: 'dlq', online: false, v: {}, u: {} }, boil = { name: 'Бойлер', cat: 'cz', online: true, v: { switch_1: false, cur_power: 0 }, u: {} };
+  const trv = { name: 'Батарея кабінет', cat: 'wkf', online: true, v: { switch: true, temp_current: 20, temp_set: 20, battery_percentage: 18 }, u: { temp_set: '℃', temp_current: '℃' } };
+  const bat = { at: now - 30e3, v: 26.2, a: -48, w: -1250, soc: 82, rem: 82, full: 100, cyc: 1, cells: [3.28, 3.28], temps: [22], warn: [], soc24: [] };
+  const T = { success: true, at: now, devices: [apt, net, boil, trv], battery: bat }, h = SH.html('on', [], now, T);
+  assert.ok(/id="retryHome"/.test(SH.html('unk', [], now, null, true)) && /class="skel"/.test(SH.html('unk', [], now, null, false)), 'немає зв\'язку — кнопка; ще вантажиться — заглушка');
+  const lock = SH.html('unk', [], now, { success: false, locked: true });
+  assert.ok(/id="goKey"/.test(lock) && !/ESP32/.test(lock), 'без ключа — кнопка «Ввести ключ» і без тексту про ESP32');
+  assert.equal(SH.warnings(T, now).length, 1, 'лічильник «Мережа» під час розряду — не попередження');
+  assert.ok(h.indexOf('id="warnH"') > h.indexOf('hm-pw') && h.indexOf('id="warnH"') < h.indexOf('>Бойлер<'), '«Увага» — одразу під карткою батареї');
+  assert.ok(/stroke:var\(--bat\)/.test(h) && />Радіатори</.test(h) && !/>Батареї</.test(h), 'кільце помаранчеве на інверторі; радіатори названо радіаторами');
+  assert.ok(h.includes('1,2 кВт') && !h.includes('1,18 кВт') && !/\d\.\d+ кВт/.test(h), 'один формат потужності');
+  n++; console.log('✓ v115: порожні стани, «Увага», колір і формат чисел');
 }
 console.log(`\nУсі ${n} перевірок пройдено.`);

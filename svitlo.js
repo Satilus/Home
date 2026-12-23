@@ -13,10 +13,10 @@ const setCfg = p => localStorage.setItem('lists.svitlo', JSON.stringify({ ...cfg
 const cache = { get(k) { try { return JSON.parse(localStorage.getItem('svitlo.' + k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('svitlo.' + k, JSON.stringify(v)); } catch (e) {} } };
 
 const G = {
-  on: { c: 'var(--on)', t: 'Світло є', ic: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/>' },
-  battery: { c: 'var(--bat)', t: 'Світла немає', ic: '<rect x="3" y="7" width="16" height="10" rx="2.5"/><path d="M22 11v2"/><path d="m11.5 8.5-2 3.5h3l-2 3.5"/>' },
-  off: { c: 'var(--off)', t: 'Живлення немає', ic: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/><path d="M3 3l18 18"/>' },
-  unk: { c: 'var(--unk)', t: 'Немає даних', ic: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01"/>' }
+  on: { c: 'var(--on)', ct: 'var(--onT)', t: 'Світло є', ic: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/>' },
+  battery: { c: 'var(--bat)', ct: 'var(--batT)', t: 'Світла немає', ic: '<rect x="3" y="7" width="16" height="10" rx="2.5"/><path d="M22 11v2"/><path d="m11.5 8.5-2 3.5h3l-2 3.5"/>' },
+  off: { c: 'var(--off)', ct: 'var(--offT)', t: 'Живлення немає', ic: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/><path d="M3 3l18 18"/>' },
+  unk: { c: 'var(--unk)', ct: 'var(--muted)', t: 'Немає даних', ic: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01"/>' }
 };
 const kind = (group, state) => group === 'on' ? 'on' : group === 'off' ? (state === 'off' ? 'off' : 'battery') : 'unk';
 /* призначення інвертора за назвою: «опалення + вода» — підпис «Вода та опалення» (так просив користувач); «Інвертор N.N» — ліфт і відеоспостереження */
@@ -31,6 +31,7 @@ const when = t => { const ds = dayStart(Date.now()), d = dayStart(t); return (d 
 const clock = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return (h ? h + ':' + pad(m) : m) + ':' + pad(x); };
 const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 10 || b >= 20) ? few : many; };
 const dur = ms => { const m = Math.max(0, Math.round(ms / 60e3)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d} д${h % 24 ? ' ' + (h % 24) + ' год' : ''}` : h ? `${h} год${m % 60 ? ' ' + (m % 60) + ' хв' : ''}` : `${m} хв`; };
+const hrU = ms => ms > 0 && ms < 36e5 ? Math.max(1, Math.round(ms / 60e3)) + ' хв' : ms > 0 ? hrs(ms) + ' год' : '0 хв';   // менше години — у хвилинах (v115)
 const hrs = ms => { const h = ms / 36e5; return h < 10 ? h.toFixed(1).replace('.', ',') : String(Math.round(h)); };
 
 let status = cache.get('status'), hist = cache.get('history'), range = 1, tick = null;
@@ -84,16 +85,17 @@ function fromLive(j) {
 }
 
 /* квартира з Tuya / Smart Life (Worker кешує 60 с) */
-let tuya = cache.get('tuya');
+let tuya = cache.get('tuya'), tuyaFail = false;
 async function loadTuya() {
   try {
     /* дані квартири — лише з ключем керування (Worker без ключа відповідає locked) */
     if (!ctrlKey()) { tuya = { success: false, configured: true, locked: true }; cache.set('tuya', null); if (tab === 'home') render(); return; }
     const r = await fetch(LIVE + '/tuya?t=' + Math.floor(Date.now() / 30e3), { cache: 'no-store', headers: keyHdr() });
     const j = await r.json().catch(() => null);
+    tuyaFail = !j;
     if (j && j.locked) { tuya = j; cache.set('tuya', null); }
     else if (j && (j.success || !tuya || !tuya.success)) { tuya = j; if (j.success) cache.set('tuya', j); }
-  } catch (e) {}
+  } catch (e) { tuyaFail = true; }
   if (tab === 'home') render();
 }
 
@@ -164,7 +166,7 @@ function changesHtml(list, now) {
       const dl = dayLabel(p.s);
       if (dl !== day) { day = dl; h += `<div class="tlv-day">${dl}</div>`; }
       const live = p.e == null, d = len(p), g = G[p.kind];
-      h += `<div class="tlv-item${live ? ' live' : ''}" style="--c:${g.c}">
+      h += `<div class="tlv-item${live ? ' live' : ''}" style="--c:${g.c};--ct:${g.ct}">
       <div class="tlv-time">${hm(p.s)}</div>
       <div class="tlv-rail"><span class="tlv-dot">${svg(g.ic)}</span></div>
       <div class="tlv-body">
@@ -175,7 +177,7 @@ function changesHtml(list, now) {
     }
     return h; };
   const cur = list.filter(isNow), old = list.filter(p => !isNow(p));
-  let h = `<div class="tlv">${cur.length ? items(cur) : '<div class="muted" style="font-size:15px">Сьогодні змін не було</div>'}</div>`;
+  let h = `<div class="tlv">${cur.length ? items(cur) : '<div class="muted" style="font-size:var(--f15)">Сьогодні змін не було</div>'}</div>`;
   if (old.length) h += `<details class="tlv-old" id="tlvOld"${oldOpen ? ' open' : ''}><summary>Попередні дні <span>${old.length} ${zm(old.length)}</span></summary><div class="tlv">${items(old)}</div></details>`;
   return h;
 }
@@ -198,7 +200,7 @@ function renderSettings() {
   <p class="note">Пуші — лише про світло в самій квартирі: світло зникло / повернулось (мережа ↔ інвертор), зовсім темно, домашня батарея сідає (30 % і 20 %), бойлер гріє від інвертора, пристрій не на зв'язку, сідають батарейки в датчиках. Стан секції в OkLand — довідка, без пушів.</p>
   <h2 class="sec">Керування квартирою</h2><div class="box">
     <div class="opt"><div><b>Ключ керування</b><small>${ctrlKey() ? 'Збережено на цьому пристрої' : 'Той самий, що в секреті CTRL_KEY у Cloudflare. Без нього дані квартири й сповіщення недоступні'}</small></div>${ctrlKey() ? '<button class="testbtn" id="ctrlForget">Забути</button>' : ''}</div>
-    ${ctrlKey() ? '' : '<div class="opt"><input id="ctrlInp" type="password" autocomplete="off" placeholder="Ключ" aria-label="Ключ керування" style="flex:1;font:inherit;font-size:17px;border:0;border-radius:10px;background:var(--fill);color:var(--ink);padding:8px 12px;min-width:0"><button class="testbtn" id="ctrlSave">Зберегти</button></div>'}
+    ${ctrlKey() ? '' : '<div class="opt"><input id="ctrlInp" type="password" autocomplete="off" placeholder="Ключ" aria-label="Ключ керування" style="flex:1;font:inherit;font-size:var(--f17);border:0;border-radius:10px;background:var(--fill);color:var(--ink);padding:8px 12px;min-width:0"><button class="testbtn" id="ctrlSave">Зберегти</button></div>'}
     <div class="opt"><div><b>Економ-режим</b><small>Коли квартира переходить на інвертор — вимкнути бойлер і теплу підлогу, а з поверненням мережі — увімкнути назад лише те, що вимкнув сам</small></div><button class="sw" id="ecoSw" role="switch" aria-checked="false" aria-label="Економ-режим" disabled></button></div>
   </div>
 `;
@@ -300,6 +302,14 @@ function goTab(t, dir, fromPx) {
   addEventListener('touchcancel', end, { passive: true });
 })();
 
+/* підзаголовок «Дому»: час даних і кількість попереджень (натискання — до списку) (v115) */
+function homePlace() {
+  const n = tuya && tuya.success && window.SvitloHome ? SvitloHome.warnings(tuya).length : 0;
+  $('#place').innerHTML = tuya && tuya.success ? `<span class="tm">Оновлено ${hm(tuya.at || Date.now())}${n ? ' · ' : ''}</span>${n ? `<button class="wn" id="warnGo" aria-label="Попереджень: ${n}. Показати">увага: ${n}</button>` : ''}` : 'Квартира';
+}
+/* VoiceOver: оголошується лише зміна стану, а не кожне перемальовування чи секунда таймера (v115) */
+let said = null;
+function announce(k) { const t = G[k].t, el = $('#live'); if (said != null && said !== t && el) el.textContent = 'Секція: ' + t; said = t; }
 function render() {
   const inSet = tab === 'settings';
   $('#tabs').hidden = inSet; $('#settingsBtn').hidden = inSet; $('#backBtn').hidden = !inSet; $('#place').hidden = inSet;
@@ -311,16 +321,17 @@ function render() {
   const s = secs.find(x => x.id === Number(c.sec)) || secs[0];
   /* v112: «Дім» (квартира й батарея) не залежить від OkLand — показуємо й тоді, коли кабінет OkLand недоступний */
   if (tab === 'home' && !s) {
-    document.documentElement.classList.remove('svone'); clearInterval(tick); $('#place').textContent = 'Квартира';
-    $('#app').innerHTML = window.SvitloHome ? SvitloHome.html('unk', [], Date.now(), tuya) : ''; return;
+    document.documentElement.classList.remove('svone'); clearInterval(tick); homePlace();
+    $('#app').innerHTML = window.SvitloHome ? SvitloHome.html('unk', [], Date.now(), tuya, tuyaFail) : ''; return;
   }
   if (!s) { $('#app').innerHTML = '<div class="box muted">Секцій у даних немає.</div>'; return; }
   $('#place').textContent = `${s.building} · ${s.name}`;
   const k = kind(s.group, s.state), g = G[k], run = runStart(s.id);
+  announce(k);
   if (tab === 'home') {
-    document.documentElement.classList.remove('svone'); clearInterval(tick); $('#place').textContent = 'Квартира';
+    document.documentElement.classList.remove('svone'); clearInterval(tick); homePlace();
     const now = Date.now();
-    $('#app').innerHTML = window.SvitloHome ? SvitloHome.html(k, SC.segments(eventsOf(s.id), now - 864e5, now, now), now, tuya) : '';
+    $('#app').innerHTML = window.SvitloHome ? SvitloHome.html(k, SC.segments(eventsOf(s.id), now - 864e5, now, now), now, tuya, tuyaFail) : '';
     return;
   }
   const stale = status.fetched && Date.now() - status.fetched > 30 * 60e3;
@@ -330,7 +341,7 @@ function render() {
   };
   const bars = [...s.inverters].sort((a, b) => role(a).n - role(b).n).map(i => {
     const r = role(i), lvl = i.battery == null ? 'var(--unk)' : i.battery <= 20 ? 'var(--off)' : i.battery <= 50 ? 'var(--bat)' : 'var(--on)';
-    const tail = i.power ? (i.toFull && i.battery < 100 ? 'до повного ≈ ' + i.toFull : 'від мережі') : (i.toEmpty ? 'вистачить ≈ ' + i.toEmpty : 'від батарей');
+    const tail = i.power ? (i.toFull && i.battery < 100 ? 'до повного ≈ ' + i.toFull : 'від мережі') : (i.toEmpty ? '≈ ' + i.toEmpty : 'від батарей');
     return `<div class="irow" style="--bc:${lvl}"><span class="ic">${r.n === 1 ? IC.bolt : IC.lift}</span>
       <div class="bd"><b>${esc(r.t)}</b><small>${esc([tail, i.load].filter(Boolean).join(' · '))}</small></div>
       <div class="pv"><b>${i.battery != null ? i.battery + '%' : '—'}</b><i style="--w:${Math.max(2, i.battery || 0)}%"></i></div></div>`;
@@ -338,11 +349,10 @@ function render() {
 
   let h = '', recent = [];
   if (tab === 'now') h = `<div class="mon">
-    <div class="box now stc" data-g="${s.group}" style="--c:${g.c}">
+    <div class="box now stc" data-g="${s.group}" style="--c:${g.c};--ct:${g.ct}">
       <div class="st-top"><i></i>Секція</div>
-      <h2>${g.t}${k === 'on' ? ' <em>від мережі</em>' : ''}</h2>
+      <h2>${g.t}${k === 'on' ? ' <em>від мережі</em>' : k === 'battery' ? ' <em>на батареях</em>' : ''}</h2>
       ${run ? `<div class="hm-pow"><b id="dur">${(run.exact ? '' : 'понад ') + dur(Date.now() - run.t)}</b><span>${k === 'on' ? 'зі світлом' : k === 'unk' ? 'без даних' : 'без світла'}<br>${run.exact ? 'з' : 'щонайменше з'} ${when(run.t)}</span></div>` : ''}
-      ${k === 'battery' ? '<div class="st">Секція працює від батарей</div>' : ''}
       ${bars ? `<div class="ilist in">${bars}</div>` : indicator(k, s)}
     </div>
     <div class="updrow"><button class="tbtn" id="refreshBig"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>Оновити</button>
@@ -358,7 +368,7 @@ function render() {
     if (!dhist) loadDhist();
     h += `<h2 class="sec">Статистика</h2><div class="box">
       <div class="seg" role="group" aria-label="Період">${[[1, 'Сьогодні'], [7, '7 днів'], [30, '30 днів']].map(([v, t]) => `<button data-range="${v}" aria-pressed="${range === v}">${t}</button>`).join('')}</div>
-      <div class="kpis"><div class="kpi"><b>${hrs(offMs)} год</b><small>без світла</small></div><div class="kpi"><b>${stt.count}</b><small>${plural(stt.count, 'відключення', 'відключення', 'відключень')}</small></div><div class="kpi"><b>${stt.share == null ? '—' : Math.round(stt.share * 100) + '%'}</b><small>зі світлом</small></div><div class="kpi"><b>${longest ? hrs(longest) : '0'} год</b><small>найдовше</small></div></div>
+      <div class="kpis"><div class="kpi"><b>${hrU(offMs)}</b><small>без світла</small></div><div class="kpi"><b>${stt.count}</b><small>${plural(stt.count, 'відключення', 'відключення', 'відключень')}</small></div><div class="kpi"><b>${stt.share == null ? '—' : Math.round(stt.share * 100) + '%'}</b><small>зі світлом</small></div><div class="kpi"><b>${hrU(longest || 0)}</b><small>найдовше</small></div></div>
       <div class="tl">${Array.from({ length: Math.min(range, 7) }, (_, n) => {
         const d0 = dayStart(now) - n * 864e5, d1 = d0 + 864e5;
         return `<div class="d">${n === 0 ? 'Сьогодні' : n === 1 ? 'Вчора' : DAYS[new Date(d0).getDay()] + ' ' + new Date(d0).getDate()}</div><div class="track">${segments(s.id, d0, d1).map(x => `<i style="left:${(x.s - d0) / 864e5 * 100}%;width:${(x.e - x.s) / 864e5 * 100}%;background:${G[x.k].c}"></i>`).join('')}${pl.planned.filter(p => p.e > d0 && p.s < d1).map(p => { const a = Math.max(p.s, d0), b = Math.min(p.e, d1); return `<u class="pf" style="left:${(a - d0) / 864e5 * 100}%;width:${(b - a) / 864e5 * 100}%"></u>`; }).join('')}</div>`;
@@ -379,7 +389,7 @@ function render() {
           <div class="vp-facts">
             <div><span>Вимикають</span>${chip(vp.startShift)}</div>
             <div><span>Вмикають</span>${chip(vp.endShift)}</div>
-            <div><span>Поза графіком</span><b>${hrs(vp.extraMs)} год</b></div>
+            <div><span>Поза графіком</span><b>${hrU(vp.extraMs)}</b></div>
           </div>
         </div>
         <p class="vp-note">За графіком ${hrs(vp.plannedMs)} год, з них світла справді не було ${hrs(vp.hitMs)} год. Рамки на смугах днів — відключення за графіком. «+» — пізніше за графік. Дні з екстреними відключеннями не враховуються.</p>`;
@@ -395,7 +405,7 @@ function render() {
     /* усі секції */
     const blds = [...new Set(secs.map(x => x.building))];
     h += `<h2 class="sec">Усі секції</h2><div class="box">${blds.map(b => `<div class="bld"><h3>${esc(b)}</h3><div class="secs">${secs.filter(x => x.building === b).map(x => { const xk = kind(x.group, x.state); return `<div class="sc${x.id === s.id ? ' mine' : ''}" role="img" aria-label="${esc(b + ', ' + x.name + ': ' + G[xk].t)}"><span class="dot" style="--c:${G[xk].c}"></span>${esc(x.name.replace('Секція ', 'С'))}<small>${xk === 'on' ? 'світло' : xk === 'unk' ? 'н/д' : x.battery != null ? x.battery + '%' : 'немає'}</small></div>`; }).join('')}</div></div>`).join('')}
-      <div class="sub muted" style="font-size:12px">Довідково: стан усіх секцій. Застосунок і пуші — для вашої, Будинок 56 · Секція 3.${status.total != null ? ` Зі світлом: ${status.on} з ${status.total}.` : ''}</div></div>`;
+      <div class="sub muted" style="font-size:var(--f13)">Довідково: стан усіх секцій. Застосунок і пуші — для вашої, Будинок 56 · Секція 3.${status.total != null ? ` Зі світлом: ${status.on} з ${status.total}.` : ''}</div></div>`;
 
     h += `<p class="note">Стан оновлюється наживо при відкритті; сервер записує стан секції щохвилини. Секція — довідка, пушів про неї немає.<br>Остання: ${status.fetched ? when(status.fetched) : '—'}${status.api ? ' · дані OkLand на ' + hm(status.api) : ''}.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
 
@@ -452,26 +462,38 @@ function renderDtek() {
   const td = sc.today, iv = dtekIntervals(), cur = iv.outs.find(o => o.s <= now && now < o.e), next = iv.outs.find(o => o.s > now);
   const at = t => (dayStart(t) !== dayStart(now) ? 'завтра о ' : 'о ') + hm(t);
   /* верхня картка — та сама анатомія, що й на «Домі» та «Моніторингу»: крапка з підписом, заголовок з уточненням, велике число */
-  const card = (c, title, em, big, cap, extra = '', to = '') => `<div class="box stc dtimer" style="--c:${c}"${to ? ` data-to="${to}"` : ''}>
+  const card = (c, title, em, big, cap, extra = '', to = '') => `<div class="box stc dtimer" style="--c:${c};--ct:${c === 'var(--on)' ? 'var(--onT)' : 'var(--dkT)'}"${to ? ` data-to="${to}"` : ''}>
     <div class="st-top"><i></i>Черга ${esc(d.group || '—')}</div>
     <h2>${title}${em ? ` <em>${em}</em>` : ''}</h2>
     ${big ? `<div class="hm-pow"><b id="dtv"${extra}>${big}</b><span>${cap}</span></div>` : cap ? `<div class="st">${cap}</div>` : ''}
   </div>`;
   let head;
-  if (iv.emergency) head = card('var(--dk)', 'Екстрені відключення', '', '', 'Графік зараз не діє — світло можуть вимикати поза ним');
-  else if (cur) head = card('var(--dk)', 'Світла немає', 'за графіком', clock(cur.e - now), `до увімкнення<br>${at(cur.e)}`, ' style="color:var(--on)"', cur.e);
-  else if (next) head = card('var(--on)', 'Світло є', 'за графіком', clock(next.s - now), `до відключення<br>${at(next.s)} – ${hm(next.e)}`, next.s - now < 3600e3 ? ' style="color:var(--bat)"' : '', next.s);
+  if (iv.emergency) head = card('var(--dk)', 'Екстрені відключення', '', '', 'Графік не діє: світло можуть вимкнути раптово');
+  else if (cur) head = card('var(--dk)', 'Світла немає', 'за графіком', clock(cur.e - now), `до увімкнення<br>${at(cur.e)}`, ' style="color:var(--onT)"', cur.e);
+  else if (next) head = card('var(--on)', 'Світло є', 'за графіком', clock(next.s - now), `до відключення<br>${at(next.s)} – ${hm(next.e)}`, next.s - now < 3600e3 ? ' style="color:var(--batT)"' : '', next.s);
   else {
     const hadToday = outs.some(o => dayStart(o.s) === dayStart(now));
     head = card('var(--on)', hadToday ? 'До кінця дня відключень немає' : 'Відключень не заплановано', '', '', sc.tomorrow && sc.tomorrow.status === 'WaitingForSchedule' ? 'Графік на завтра ще не опубліковано' : td ? esc(DST[td.status] || '') : '');
   }
   $('#place').textContent = `Черга ${d.group || '—'}${d.address ? ' · ' + d.address.replace(/^просп\.\s*/i, '') : ''}`;
   let h = head;
+  /* екстрені: погодинної таблиці немає, замість неї — справжній стан секції (v115) */
+  if (iv.emergency) {
+    const S = ((status && status.sections) || []).find(x => x.id === Number(cfg().sec)), kk = S ? kind(S.group, S.state) : 'unk', r = S && runStart(S.id);
+    if (S) h += `<h2 class="sec">Насправді зараз</h2><div class="box stc" style="--c:${G[kk].c};--ct:${G[kk].ct}">
+      <div class="st-top"><i></i>${esc(S.name)}</div>
+      <h2>${G[kk].t}${kk === 'on' ? ' <em>від мережі</em>' : kk === 'battery' ? ' <em>на батареях</em>' : ''}</h2>
+      ${r ? `<div class="hm-pow"><b>${(r.exact ? '' : 'понад ') + dur(now - r.t)}</b><span>${kk === 'on' ? 'зі світлом' : kk === 'unk' ? 'без даних' : 'без світла'}<br>${r.exact ? 'з' : 'щонайменше з'} ${when(r.t)}</span></div>` : ''}
+    </div>`;
+    if (!days.some(x => x.day.status !== 'EmergencyShutdowns')) h += `<h2 class="sec">${days.length > 1 ? 'Сьогодні й завтра' : 'Сьогодні'}</h2><div class="box"><div class="dstat" style="margin:0">Погодинний графік з'явиться, щойно ДТЕК скасує екстрені відключення.</div></div>`;
+  }
   /* кожна доба — смуга з 48 півгодин: червоні — відключення за графіком, синя риска — зараз */
   for (const x of days) {
+    if (iv.emergency && x.day.status === 'EmergencyShutdowns') continue;
     const d0 = dayStartOf(x.day), sl = (x.day.slots || []).filter(z => z.type === 'Definite');
     h += `<h2 class="sec">${x.label}${d0 != null ? ' · ' + new Date(d0).getDate() + '.' + pad(new Date(d0).getMonth() + 1) : ''}</h2><div class="box">`;
     if (!sl.length && x.day.status === 'WaitingForSchedule') { h += '<div class="dstat" style="margin:0">ДТЕК ще не опублікував графік на цей день. Зазвичай він з\'являється ввечері.</div></div>'; continue; }
+    if (x.day.status === 'EmergencyShutdowns') { h += `<div class="dstat" style="margin:0">${esc(DST.EmergencyShutdowns)}</div></div>`; continue; }
     if (x.day.status && x.day.status !== 'ScheduleApplies') h += `<div class="dstat">${esc(DST[x.day.status] || x.day.status)}</div>`;
     const nowMin = x.k === 'today' && d0 != null ? (now - d0) / 60e3 : -1;
     const pc = m => (Math.max(0, Math.min(1440, m)) / 1440 * 100).toFixed(3) + '%';
@@ -486,13 +508,13 @@ function renderDtek() {
       const f = cov(hr * 60, hr * 60 + 30), l = cov(hr * 60 + 30, hr * 60 + 60);
       const stt = f && l ? 'full' : f ? 'first' : l ? 'second' : '';
       const cu = nowMin >= hr * 60 && nowMin < hr * 60 + 60, lbl = `${pad(hr)}–${pad(hr + 1)}`;
-      return `<div class="hr${cu ? ' cur' : ''}" role="row" aria-label="${lbl}: ${stt === 'full' ? 'відключення' : stt === 'first' ? 'відключення першу половину години' : stt === 'second' ? 'відключення другу половину години' : 'світло є'}"><span class="ht">${lbl}</span><span class="hc ${stt}">${stt ? svg('<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/><path d="M3 3l18 18"/>') : ''}</span></div>`;
+      return `<div class="hr${cu ? ' cur' : ''}" role="row" aria-label="${lbl}: ${stt === 'full' ? 'відключення' : stt === 'first' ? 'відключення першу половину години' : stt === 'second' ? 'відключення другу половину години' : 'світло є'}"><span class="ht">${lbl}</span><span class="hc ${stt}">${stt === 'full' ? svg('<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/><path d="M3 3l18 18"/>') : ''}</span></div>`;
     };
     h += `<div class="hgrid"><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i)).join('')}</div><div class="hcol">${Array.from({ length: 12 }, (_, i) => cell(i + 12)).join('')}</div></div>`;
     if (sl.length) {
       h += `<div class="slots">${sl.map(z => { const a1 = d0 + z.start * 60e3, b1 = d0 + z.end * 60e3; return `<span class="slot${b1 <= now ? ' past' : a1 <= now && now < b1 ? ' cur' : ''}">${mm(z.start)}–${mm(z.end)}</span>`; }).join('')}</div>`;
-      h += `<div class="sub muted" style="font-size:13px;margin-top:10px">Без світла за графіком: ${hrs(sl.reduce((t, z) => t + z.end - z.start, 0) * 60e3)} год</div>`;
-    } else h += '<div class="sub" style="color:var(--on);font-weight:600;margin-top:10px">Відключень не заплановано</div>';
+      h += `<div class="sub muted" style="font-size:var(--f13);margin-top:10px">Без світла за графіком: ${hrs(sl.reduce((t, z) => t + z.end - z.start, 0) * 60e3)} год</div>`;
+    } else h += '<div class="sub" style="color:var(--onT);font-weight:600;margin-top:10px">Відключень не заплановано</div>';
     h += '</div>';
   }
   if (!days.length) h += '<div class="box muted">Графік на найближчі дні ще не опубліковано.</div>';
@@ -574,6 +596,9 @@ document.addEventListener('click', async e => {
     catch (err) { try { localStorage.removeItem('svitlo.ctrl'); } catch (_) {} toast(err.message || 'Не вдалося'); }
     renderSettings(); return;
   }
+  if (e.target.closest('#warnGo')) { const w = $('#warnH'); if (w) w.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
+  if (e.target.closest('#goKey')) { prevTab = tab; tab = 'settings'; render(); const i = $('#ctrlInp'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus({ preventScroll: true }); } return; }
+  const rh = e.target.closest('#retryHome'); if (rh) { rh.disabled = true; rh.textContent = 'З\'єднуюсь…'; await Promise.all([load(true), loadTuya()]); return; }
   if (e.target.closest('#ctrlForget')) { try { localStorage.removeItem('svitlo.ctrl'); } catch (_) {} toast('Ключ забуто'); tuya = { success: false, configured: true, locked: true }; cache.set('tuya', null); renderSettings(); return; }
   const eco = e.target.closest('#ecoSw'); if (eco && !eco.disabled) {
     const want = eco.getAttribute('aria-checked') !== 'true'; eco.disabled = true;

@@ -10,7 +10,7 @@ html[data-sv="xmas"] h1#ttl,html[data-sv="xmas"] #place{color:#fff!important;tex
 html[data-sv="xmas"][data-tab="home"] h1#ttl::after{content:" 🎄";font-size:.8em}
 html[data-sv="xmas"][data-tab="home"] #place::after{content:" · З Різдвом! ✨";color:#FFE08A;font-weight:600}
 /* гірлянда з вогниками */
-html[data-sv="xmas"] .wrap::before{content:"";position:fixed;left:0;right:0;top:env(safe-area-inset-top);height:22px;z-index:6;pointer-events:none;
+html[data-sv="xmas"] .wrap::before{content:"";position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) - 14px);height:22px;z-index:6;pointer-events:none;
   background:
   radial-gradient(circle at 12px 8px,#FF4D4D 5px,rgba(255,77,77,.35) 8px,transparent 12px) 0 0/96px 22px,
   radial-gradient(circle at 36px 11px,#FFD84D 5px,rgba(255,216,77,.35) 8px,transparent 12px) 0 0/96px 22px,
@@ -38,7 +38,7 @@ html[data-sv="easter"] body{background:
 html[data-sv="easter"][data-tab="home"] h1#ttl::after{content:" 🐣";font-size:.8em}
 html[data-sv="easter"][data-tab="home"] #place::after{content:" · З Великоднем! 🌷";color:#C0428A;font-weight:600}
 /* вербові котики й квіти зверху */
-html[data-sv="easter"] .wrap::before{content:"";position:fixed;left:0;right:0;top:env(safe-area-inset-top);height:28px;z-index:6;pointer-events:none;
+html[data-sv="easter"] .wrap::before{content:"";position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) - 18px);height:28px;z-index:6;pointer-events:none;
   background:
   radial-gradient(ellipse 6px 8px at 14px 16px,#F2EEF0 70%,#CFC6CC 85%,transparent) 0 0/48px 28px,
   radial-gradient(ellipse 6px 8px at 38px 20px,#F2EEF0 70%,#CFC6CC 85%,transparent) 0 0/48px 28px,
@@ -59,6 +59,14 @@ html[data-sv="easter"] h2.sec::after{content:" 🌿";font-size:.75em}
  html[data-sv="easter"][data-tab="home"] #place::after{color:#F2A3C8}
  html[data-sv="easter"] body::after{opacity:.45}
 }
+/* v115: прикраси не лежать на тексті; текст акцентом — читабельний відтінок теми */
+html[data-sv]{--tintT:var(--tint)}
+html[data-sv="easter"]{--tintT:#6A3BC0}
+html[data-sv="xmas"] .stc{overflow:visible}
+html[data-sv="easter"] .hm-pw::after{top:auto;bottom:84px;right:18px}
+html[data-sv] .tm:has(+ .wn){display:none}   /* місце для привітання */
+html[data-sv="xmas"] .wn{color:#FFE08A}
+@media (prefers-color-scheme:dark){html[data-sv="easter"]{--tintT:var(--tint)}}
 html[data-sv] #app,html[data-sv] header{position:relative;z-index:1}
 @media (prefers-reduced-motion:reduce){html[data-sv] body::after{animation:none}}
 html[data-sv="xmas"] .navback{color:#fff!important}
