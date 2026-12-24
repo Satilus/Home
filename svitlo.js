@@ -196,7 +196,9 @@ function renderSettings() {
   let h = `<h2 class="sec" style="margin-top:8px">Сповіщення</h2><div class="box" id="pushBox">
     <div class="opt"><div><b>Пуш про світло в квартирі</b><small id="pushHint">Перевіряю…</small></div><button class="sw" id="pushSw" role="switch" aria-checked="false" aria-label="Сповіщення про світло" disabled></button></div>
     <div class="opt" id="testRow" hidden><div><b>Перевірити сповіщення</b><small>Надішле тестовий пуш на цей пристрій</small></div><button class="testbtn" id="testPush">Надіслати</button></div>
+    <div class="opt" id="nameRow" hidden><input id="devInp" class="devinp" type="text" maxlength="24" autocomplete="off" placeholder="Назва, напр. Дмитро" aria-label="Назва цього пристрою"><button class="testbtn" id="devSave">Зберегти</button></div>
   </div>
+  <div id="devBox"></div>
   <p class="note">Пуші — лише про світло в самій квартирі: світло зникло / повернулось (мережа ↔ інвертор), зовсім темно, домашня батарея сідає (30 % і 20 %), бойлер гріє від інвертора, пристрій не на зв'язку, сідають батарейки в датчиках. Стан секції в OkLand — довідка, без пушів.</p>
   <h2 class="sec">Керування квартирою</h2><div class="box">
     <div class="opt"><div><b>Ключ керування</b><small>${ctrlKey() ? 'Збережено на цьому пристрої' : 'Той самий, що в секреті CTRL_KEY у Cloudflare. Без нього дані квартири й сповіщення недоступні'}</small></div>${ctrlKey() ? '<button class="testbtn" id="ctrlForget">Забути</button>' : ''}</div>
@@ -218,6 +220,8 @@ function renderSettings() {
   <p class="note">Світло в квартирі міряє ESP32 вдома й надсилає на сервер кожні 20 с і одразу при зміні — пуш приходить за ≈ 10–30 с (зміну підтверджують два заміри). Якщо ESP32 не на зв'язку, сервер перевіряє реле Tuya раз на 3 хв — тоді пуш за ≈ 3–6 хв, а коли батарея вже розряджається — за ≈ 30 с.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
   $('#app').innerHTML = h;
   paintPush(); paintEco();
+  { const i = $('#devInp'); if (i) i.value = cache.get('dev') || ''; }
+  syncSub(false).then(paintDevs);
   if (ctrlKey()) loadTuya().then(() => { if (tab === 'settings') paintPush(); });   // свіжий relayAt — для підказки про таймінги
   clearInterval(tick);
 }
@@ -557,9 +561,10 @@ async function pushState() {
 async function registerSub(sub) {
   const c = cfg();
   if (!ctrlKey()) throw new Error('Сповіщення про квартиру — лише з ключем керування: введи його нижче');
-  const r = await fetch(LIVE + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', ...keyHdr() }, body: JSON.stringify({ sub: sub.toJSON(), sec: Number(c.sec) }) });
+  const r = await fetch(LIVE + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', ...keyHdr() }, body: JSON.stringify({ sub: sub.toJSON(), sec: Number(c.sec), ack: true, ...(cache.get('dev') != null ? { name: cache.get('dev') } : {}) }) });
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.locked ? 'Посередник не прийняв підписку: ' + (j.error || 'потрібен ключ') : 'Посередник не прийняв підписку — спробуй ще раз'); }
-  cache.set('sub', sub.endpoint); cache.set('reg', Date.now());
+  const ok = await r.json().catch(() => ({}));
+  cache.set('sub', sub.endpoint); cache.set('reg', Date.now()); cache.set('devId', ok.id || null); if (ok.id) cache.set('ackV', 1);
 }
 async function pushOn() {
   const perm = await Notification.requestPermission();
@@ -578,7 +583,32 @@ async function pushOff() {
 }
 /* оновити підписку на посереднику (секція, поріг) — при зміні налаштувань і раз на добу */
 async function syncSub(force) {
-  try { const st = await pushState(); if (st.on && (force || Date.now() - (cache.get('reg') || 0) > 864e5)) await registerSub(st.sub); } catch (e) {}
+  try { const st = await pushState(); if (st.on && (force || !cache.get('ackV') || Date.now() - (cache.get('reg') || 0) > 864e5)) await registerSub(st.sub); } catch (e) {}
+}
+/* ---------- пристрої з пушами (v117): хто підписаний і чи телефон підтвердив показ останнього пуша ---------- */
+function devLine(d, now = Date.now()) {
+  const x = d.log[d.log.length - 1];
+  if (!x) return [d.ack ? 'Пушів ще не було' : 'Відкрий на ньому застосунок, щоб оновився', ''];
+  const head = when(x.m) + ' · ' + x.title;
+  if (x.shown) return [head, 'Показано', 'ok'];
+  if (x.fail) return [head, 'Телефон отримав, але не показав', 'bad'];
+  if (x.code != null && (x.code < 200 || x.code >= 300)) return [head, 'Не надіслано' + (x.code ? ' (код ' + x.code + ')' : ''), 'bad'];
+  if (now - x.m < 30e3) return [head, 'Чекаю підтвердження…', ''];
+  return d.ack ? [head, 'Телефон не підтвердив показ', 'bad'] : [head, 'Невідомо: відкрий на ньому застосунок, щоб оновився', ''];
+}
+function devHtml(list, me) {
+  return `<h2 class="sec">Пристрої з пушами</h2><div class="box">${list.length ? list.map(d => { const [a, b, c] = devLine(d);
+    return `<div class="opt"><div><b>${esc(d.name || 'Без назви')}${d.id === me ? ' <span class="devme">цей пристрій</span>' : ''}</b><small>${esc(a)}</small>${b ? `<small class="${c ? 'dev-' + c : ''}">${esc(b)}</small>` : ''}</div></div>`; }).join('') : '<div class="muted" style="font-size:var(--f15)">Жоден пристрій не підписаний</div>'}</div>
+  <p class="note">«Показано» — телефон отримав пуш і передав його в Центр сповіщень. Банер і звук при цьому може сховати режим «Фокус».</p>`;
+}
+async function paintDevs() {
+  if (!ctrlKey() || !$('#devBox')) return;
+  try {
+    const r = await fetch(LIVE + '/subs', { cache: 'no-store', headers: keyHdr() }), j = await r.json(), box = $('#devBox');
+    if (!r.ok || !Array.isArray(j.devices) || !box) return;
+    const me = cache.get('devId'); box.innerHTML = devHtml(j.devices, me);
+    const mine = j.devices.find(d => d.id === me), inp = $('#devInp'); if (mine && inp && !inp.value && document.activeElement !== inp) inp.value = mine.name;
+  } catch (e) {}
 }
 async function paintPush() {
   const sw = $('#pushSw'), hint = $('#pushHint'); if (!sw) return;
@@ -587,6 +617,7 @@ async function paintPush() {
   sw.disabled = false;
   sw.setAttribute('aria-checked', String(st.on));
   const tr = $('#testRow'); if (tr) tr.hidden = !st.on;
+  const nr = $('#nameRow'); if (nr) nr.hidden = !st.on;
   /* v112: справжні таймінги — з ESP32 (relayAt у /tuya свіжий) пуш за секунди, без нього — перевірка Tuya раз на 3 хв */
   const local = tuya && tuya.relayAt && Date.now() - tuya.relayAt < 5 * 60e3;
   hint.textContent = !st.on ? 'Вимкнено' : local ? 'Увімкнено: ESP32 міряє вдома, пуш — за ≈ 10–30 с після зміни' : 'Увімкнено: ESP32 зараз не на зв\'язку — перевірка раз на 3 хв, пуш за ≈ 3–6 хв';
@@ -638,6 +669,12 @@ document.addEventListener('click', async e => {
     toast(live ? 'Дані оновлено наживо' : after && after !== before ? 'Дані оновлено' : after ? 'Свіжих даних немає — посередник недоступний, показано останню перевірку' : 'Не вдалося оновити');
     return;
   }
+  const ds = e.target.closest('#devSave'); if (ds && !ds.disabled) {
+    ds.disabled = true;
+    try { const st = await pushState(); if (!st.on) throw new Error('Спершу ввімкни сповіщення'); cache.set('dev', $('#devInp').value.trim()); await registerSub(st.sub); toast('Назву збережено'); paintDevs(); }
+    catch (err) { toast(err.message || 'Не вдалося'); }
+    ds.disabled = false; return;
+  }
   const tp = e.target.closest('#testPush'); if (tp && !tp.disabled) {
     tp.disabled = true; tp.textContent = 'Надсилаю…';
     try {
@@ -649,7 +686,7 @@ document.addEventListener('click', async e => {
       else if (r.status === 404) { cache.set('sub', null); toast('Пристрій не знайдено на сервері — увімкни сповіщення ще раз'); }
       else toast('Не вдалося: ' + (j.error || ('Apple відповів ' + j.status)));
     } catch (err) { toast(err.message || 'Не вдалося'); }
-    tp.disabled = false; tp.textContent = 'Надіслати'; paintPush();
+    tp.disabled = false; tp.textContent = 'Надіслати'; paintPush(); paintDevs(); setTimeout(paintDevs, 6000); setTimeout(paintDevs, 32e3);
     return;
   }
   const sw = e.target.closest('#pushSw'); if (sw && !sw.disabled) {
@@ -658,7 +695,7 @@ document.addEventListener('click', async e => {
       if (want) { await pushOn(); toast('Сповіщення про світло ввімкнено 🔔'); }
       else { await pushOff(); toast('Сповіщення про світло вимкнено'); }
     } catch (err) { toast(err.message || 'Не вдалося'); }
-    paintPush();
+    paintPush(); paintDevs();
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { load(); if (tab === 'dtek') loadDtek(); if (tab === 'home') loadTuya(); } });

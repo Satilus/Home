@@ -13,8 +13,8 @@
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<script src="shared.js?v=116"></script>
-<script src="svitlo-theme.js?v=116"></script>
+<script src="shared.js?v=117"></script>
+<script src="svitlo-theme.js?v=117"></script>
 <style>
 /* v115: шкала тексту (8 розмірів) і заокруглень (8 / 16 / 26 / капсула). На iPhone rem = системний розмір тексту (Dynamic Type):
    за звичайного налаштування 17 px — ті самі розміри, більший текст росте до ×1,3, меншим за звичайний не стає */
@@ -369,7 +369,7 @@ h2.sec{margin:14px 4px 8px}
 .updrow{display:flex;align-items:center;gap:12px}.updrow .tbtn{flex:none;width:auto;padding:0 22px}.mon .updrow .upd{margin:0;flex:1;min-width:0;text-align:left;line-height:1.3}
 .legend{gap:4px 10px;margin-top:8px;font-size:var(--f13)}
 </style>
-<link rel="stylesheet" href="glass.css?v=116">
+<link rel="stylesheet" href="glass.css?v=117">
 <style>
 /* акцент — системний синій: червоний у застосунку означає «немає живлення», тож кнопки й вибір не мають бути червоними (Apple HIG) */
 :root,:root[data-theme]{--tint:#007AFF}
@@ -408,6 +408,8 @@ body::before{display:none!important}
 .warn,.pw-warn{color:var(--offT)}
 .sw::before{content:"";position:absolute;inset:-7px 0}
 .testbtn{min-height:44px}
+.devinp{flex:1;font:inherit;font-size:var(--f17);border:0;border-radius:10px;background:var(--fill);color:var(--ink);padding:8px 12px;min-width:0;min-height:44px}
+.devme{font-size:var(--f13);color:var(--muted);margin-left:4px}.opt small.dev-ok{color:var(--onT)}.opt small.dev-bad{color:var(--offT)}
 h2.sec{line-height:1.485}   /* висота рядка як до v115 — вирівнювання v106 */
 .seg button::before{content:"";position:absolute;inset:-6px 0}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -417,8 +419,8 @@ h2.sec{line-height:1.485}   /* висота рядка як до v115 — вир
 .ind-fill{border-radius:12px}   /* вкладена в рамку 16 px з відступом 4 px */
 @media (prefers-color-scheme:dark){.slot.cur{background:#4A515B}}
 </style>
-<script src="motion.js?v=116" defer></script>
-<link rel="stylesheet" href="svitlo-themes.css?v=116">
+<script src="motion.js?v=117" defer></script>
+<link rel="stylesheet" href="svitlo-themes.css?v=117">
 </head>
 <body>
 <div class="wrap">
@@ -436,8 +438,8 @@ h2.sec{line-height:1.485}   /* висота рядка як до v115 — вир
   <button data-tab="dtek" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17h2"/></svg>Графік</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=116"></script>
-<script src="svitlo-home.js?v=116"></script>
-<script src="svitlo.js?v=116"></script>
+<script src="svitlo-core.js?v=117"></script>
+<script src="svitlo-home.js?v=117"></script>
+<script src="svitlo.js?v=117"></script>
 </body>
 </html>

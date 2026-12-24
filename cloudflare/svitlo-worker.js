@@ -54,7 +54,8 @@ export default {
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
       if (req.method === 'GET' && path === '/pushlog' && env.SV) { const st = (await getJ(env, 'st')) || {}; const Hh = (await getJ(env, 'H')) || {}; return json({ checked: st.checked || null, err: st.err || null, tuyaErr: Hh.err || null, log: (st.log || []).map(x => ({ ...x, lagMin: x.since ? Math.round((x.t - x.since) / 6e4) : null })) }, 200, cors); }
       if (req.method === 'GET' && path === '/home/diag') { const no = await auth(req, env, 'DIAG_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); return await homeDiag(env, cors); }
-      if (req.method === 'GET' && path === '/subs') { const P = env.SV ? await env.SV.get('push', { type: 'json' }) : null; return json({ count: ((P && P.subs) || []).length }, 200, cors); }
+      if (req.method === 'GET' && path === '/subs') { const devices = await pushDevices(env); return json({ count: devices.length, devices }, 200, cors); }
+      if (req.method === 'POST' && path === '/push/ack') return await pushAck(req, env, cors);
       if (req.method === 'POST' && path === '/test') return await testPush(req, env, cors);
       if (req.method === 'GET' && path === '/tuya') return await tuyaDevices(env, ctx, cors);
       if (req.method === 'POST' && path === '/tuya/cmd') return await tuyaControl(req, env, cors);
@@ -236,9 +237,54 @@ async function subscribe(req, env, cors) {
   const sec = Number(b.sec);
   if (!Number.isInteger(sec) || sec < 1 || sec > 99) return json({ success: false, error: 'неправильні налаштування' }, 400, cors);
   const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
-  P.subs = P.subs.filter(x => x.endpoint !== ep).concat([{ ...sub, sec, at: Date.now() }]).slice(-20);
+  /* v117: назва пристрою (не надіслали — лишається попередня) і позначка, що його застосунок уже вміє підтверджувати показ пуша */
+  const old = P.subs.find(x => x.endpoint === ep), name = typeof b.name === 'string' ? devName(b.name) : (old && old.name) || '';
+  P.subs = P.subs.filter(x => x.endpoint !== ep).concat([{ ...sub, sec, at: Date.now(), name, ack: b.ack === true || !!(old && old.ack) }]).slice(-20);
   await env.SV.put('push', JSON.stringify(P));
+  return json({ success: true, id: await devId(ep) }, 200, cors);
+}
+/* ---------- пристрої й підтвердження показу (v117) ----------
+   Код 201 означає лише, що Apple прийняла пуш. Тому в кожному пуші є ack {d, m} (пристрій, номер пуша), і sw.js після showNotification
+   повертає його на POST /push/ack. Журнал `pl` — у Mem (KV не витрачається): {id: [{m, title, code, shown|fail}]}, до PL_KEEP останніх на пристрій.
+   id — уривок хешу адреси підписки: вгадати його не можна, самої адреси він не розкриває. */
+export const PL_KEEP = 10;
+export const devName = s => String(s || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 24);
+export const devId = async ep => (await sha256hex(ep)).slice(0, 16);
+/* зміни журналу робить сам Mem одним кроком: два телефони можуть відповісти одночасно. Підтвердження — лише для вже записаного пуша, перше й лишається */
+export function plApply(pl, op) {
+  const L = { ...(pl || {}) };
+  if (op.keep) for (const d of Object.keys(L)) if (!op.keep.includes(d)) delete L[d];
+  for (const r of op.add || []) L[r.d] = [...(L[r.d] || []), { m: r.m, title: r.title }].slice(-PL_KEEP);
+  for (const r of op.code || []) L[r.d] = (L[r.d] || []).map(x => x.m === r.m ? { ...x, code: r.code } : x);
+  if (op.ack) { const { d, m, ok, t } = op.ack; if (Array.isArray(L[d]) && Object.hasOwn(L, d)) L[d] = L[d].map(x => x.m === m && !x.shown && !x.fail ? { ...x, [ok ? 'shown' : 'fail']: t } : x); }
+  return L;
+}
+const plOp = (env, op) => memOp(env, null, [], op).catch(() => ({}));   // журнал не має заважати самим пушам
+async function pushAck(req, env, cors) {
+  if (env.KEYRL && !(await env.KEYRL.limit({ key: 'ack:' + (req.headers.get('CF-Connecting-IP') || 'none') })).success) return json({ success: false, error: 'забагато запитів' }, 429, cors);
+  const b = await req.json().catch(() => null);
+  if (!b || !/^[0-9a-f]{16}$/.test(b.d || '') || !Number.isSafeInteger(b.m)) return json({ success: false, error: 'неправильні дані' }, 400, cors);
+  await plOp(env, { ack: { d: b.d, m: b.m, ok: b.ok === true, t: Date.now() } });
   return json({ success: true }, 200, cors);
+}
+/* пристрої для «Налаштувань» і диригента: без адрес підписок */
+async function pushDevices(env, last = PL_KEEP) {
+  const P = env.SV ? await env.SV.get('push', { type: 'json' }) : null;
+  const pl = (await memOp(env, null, ['pl']).catch(() => ({}))).pl || {};
+  return Promise.all(((P && P.subs) || []).map(async s => { const id = await devId(s.endpoint); return { id, name: s.name || '', at: s.at || null, ack: !!s.ack, log: (pl[id] || []).slice(-last) }; }));
+}
+/* надіслати пуші пристроям із записом у журнал: рядок — до надсилання (підтвердження може прийти раніше за відповідь Apple), код — після.
+   Повертає коди в порядку надсилання; після 404/410 решта пушів цьому пристрою не шлеться */
+async function sendLogged(env, all, subs, msgs, v, now = Date.now()) {
+  const ids = await Promise.all(subs.map(s => devId(s.endpoint))), codes = [], got = [];
+  await plOp(env, { keep: await Promise.all(all.map(s => devId(s.endpoint))), add: ids.flatMap(d => msgs.map((x, k) => ({ d, m: now + k, title: x.title }))) });
+  for (const [i, sub] of subs.entries()) for (const [k, x] of msgs.entries()) {
+    const c = await sendPush(sub, { ...x, ack: { d: ids[i], m: now + k } }, v);
+    codes.push(c); got.push({ d: ids[i], m: now + k, code: c });
+    if (c === 404 || c === 410) { sub.dead = true; break; }
+  }
+  await plOp(env, { code: got });
+  return codes;
 }
 /* тестовий пуш — лише на пристрій, що надіслав свою адресу (її знає тільки він) */
 async function testPush(req, env, cors) {
@@ -248,7 +294,7 @@ async function testPush(req, env, cors) {
   if (!sub) return json({ success: false, error: 'пристрій не підписаний' }, 404, cors);
   if (sub.testAt && Date.now() - sub.testAt < 20e3) return json({ success: false, error: 'зачекай кілька секунд' }, 429, cors);
   sub.testAt = Date.now(); await env.SV.put('push', JSON.stringify(P));
-  const code = await sendPush(sub, { title: '🟢 Тю, світло є! (тест)', body: 'Мережа повернулась після 2 год 15 хв.\n♨️ Бойлер уже гріє водичку 🛁', tag: 'svitlo-test', url: 'svitlo.html', icon: 'icons/svitlo-192.png' }, await vapidKeys(env));
+  const [code] = await sendLogged(env, P.subs, [sub], [{ title: '🟢 Тю, світло є! (тест)', body: 'Мережа повернулась після 2 год 15 хв.\n♨️ Бойлер уже гріє водичку 🛁', tag: 'svitlo-test', url: 'svitlo.html', icon: 'icons/svitlo-192.png' }], await vapidKeys(env));
   if (code === 404 || code === 410) { P.subs = P.subs.filter(x => x.endpoint !== ep); await env.SV.put('push', JSON.stringify(P)); }
   return json({ success: code >= 200 && code < 300, status: code }, 200, cors);
 }
@@ -386,7 +432,7 @@ export function tuyaShape(d, sc) {
    тож знімки Tuya, батареї й реле ESP32 не доходили від одного запиту до іншого (Cron і /home/diag не бачили реле, Tuya викликалась зайвий раз).
    Тепер вони — в одному Durable Object «Mem» (SQLite, безплатний план: 100 тис. запитів і 100 тис. записів на добу; у нас ≈ 15–20 тис.).
    Один запит memOp і записує (set), і читає (get). Без прив'язки MEM (тести) — лише пам'ять ізолята, як раніше. */
-const MEM_KEYS = new Set(['home', 'bat', 'rel', 'relSrc', 'relKick', 'H', 'st']);
+const MEM_KEYS = new Set(['home', 'bat', 'rel', 'relSrc', 'relKick', 'H', 'st', 'pl']);
 export class Mem {
   constructor(state) { this.state = state; this.m = new Map(); }
   async fetch(req) {
@@ -394,6 +440,7 @@ export class Mem {
     const ok = Object.fromEntries(Object.entries(set).filter(([k]) => MEM_KEYS.has(k)));
     for (const [k, v] of Object.entries(ok)) this.m.set(k, v);
     if (Object.keys(ok).length) await this.state.storage.put(ok);
+    if (b && b.pl && typeof b.pl === 'object') { const cur = this.m.has('pl') ? this.m.get('pl') : await this.state.storage.get('pl'), pl = plApply(cur, b.pl); this.m.set('pl', pl); await this.state.storage.put({ pl }); }
     for (const k of (Array.isArray(b.get) ? b.get : []).filter(k => MEM_KEYS.has(k))) {
       if (!this.m.has(k)) this.m.set(k, (await this.state.storage.get(k)) ?? null);
       out[k] = this.m.get(k);
@@ -412,10 +459,10 @@ export async function putJ(env, k, v) {
   if (env && env.MEM) { try { await memOp(env, { [k]: v }); return; } catch (e) {} }
   if (env && env.SV) await env.SV.put(KVNAME[k], JSON.stringify(v));
 }
-export async function memOp(env, set = null, get = []) {
+export async function memOp(env, set = null, get = [], pl) {
   if (!env || !env.MEM) return {};
   const stub = env.MEM.get(env.MEM.idFromName('main'));
-  const r = await stub.fetch('https://mem/op', { method: 'POST', body: JSON.stringify({ set, get }) });
+  const r = await stub.fetch('https://mem/op', { method: 'POST', body: JSON.stringify({ set, get, pl }) });
   return r.ok ? r.json() : {};
 }
 const HOME_TTL = 4 * 6e4, PAGE_TTL = 20 * 6e4, LOCAL_TTL = 15 * 6e4;
@@ -673,13 +720,11 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
 }
 /* розіслати пуші квартири всім підпискам; мертві підписки (404/410) прибрати */
 async function pushAll(env, msgs) {
-  const codes = [];
-  if (!msgs.length) return codes;
+  if (!msgs.length) return [];
   const P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
-  if (!P.subs.length) return codes;
-  const v = await vapidKeys(env); let dead = false;
-  for (const sub of P.subs) for (const m of msgs) { const c = await sendPush(sub, { ...m, url: 'svitlo.html', icon: 'icons/svitlo-192.png' }, v); codes.push(c); if (c === 404 || c === 410) { sub.dead = dead = true; break; } }
-  if (dead) { P.subs = P.subs.filter(x => !x.dead); await env.SV.put('push', JSON.stringify(P)).catch(() => {}); }
+  if (!P.subs.length) return [];
+  const codes = await sendLogged(env, P.subs, P.subs, msgs.map(m => ({ ...m, url: 'svitlo.html', icon: 'icons/svitlo-192.png' })), await vapidKeys(env));
+  if (P.subs.some(x => x.dead)) { P.subs = P.subs.filter(x => !x.dead); await env.SV.put('push', JSON.stringify(P)).catch(() => {}); }
   return codes;
 }
 
@@ -759,13 +804,13 @@ async function cityPush(env, city, now) {
    батарея (знімок + крива заряду за добу), реле ESP32, кількість підписок і відключення з прогнозом часу роботи від батареї. */
 async function homeDiag(env, cors) {
   if (!env.SV) return json({ success: false, error: 'немає KV' }, 500, cors);
-  const [st, H, P, bat, rel, F] = await Promise.all([getJ(env, 'st'), getJ(env, 'H'), env.SV.get('push', { type: 'json' }), getBat(env).catch(() => null), getRel(env).catch(() => null), getFriends(env)]);
+  const [st, H, devs, bat, rel, F] = await Promise.all([getJ(env, 'st'), getJ(env, 'H'), pushDevices(env, 5), getBat(env).catch(() => null), getRel(env).catch(() => null), getFriends(env)]);
   const s = st || {}, h = H || {};
   return json({ success: true, now: Date.now(),
     okland: { checked: s.checked || null, err: s.err || null, log: (s.log || []).slice(-10) },
     home: { src: h.src || null, srcAt: h.srcAt || null, pend: h.pend || null, err: h.err || null, eco: !!h.eco, ecoOff: h.ecoOff || [], off: h.off || {}, batLow: h.batLow || [], ev: h.ev || [], run: h.run || null, runs: h.runs || [] },
     bat: bat ? { at: bat.at, soc: bat.soc, v: bat.v, a: bat.a, w: bat.w, rem: bat.rem, full: bat.full, warn: bat.warn, soc24: bat.soc24 || [] } : null,
-    relay: rel || null, subs: ((P && P.subs) || []).length, city: { s: h.city || null, at: h.cityAt || null, subs: F.subs.length, log: F.log || [] } }, 200, cors);
+    relay: rel || null, subs: devs.length, devs, city: { s: h.city || null, at: h.cityAt || null, subs: F.subs.length, log: F.log || [] } }, 200, cors);
 }
 
 /* ---------- точність прогнозу «вистачить ≈ …» (з v104): на початку роботи від інвертора запам'ятовуємо заряд і прогноз тією ж формулою, що й картка

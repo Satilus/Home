@@ -579,4 +579,47 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.ok(h.includes('1,2 кВт') && !h.includes('1,18 кВт') && !/\d\.\d+ кВт/.test(h), 'один формат потужності');
   n++; console.log('✓ v115: порожні стани, «Увага», колір і формат чисел');
 }
+{ /* v117: пристрої з назвами й підтвердження, що телефон показав пуш */
+  const { default: Wk, Mem, homeTick, plApply, devId, devName, b64u, PL_KEEP } = await import('../../cloudflare/svitlo-worker.js');
+  const store = new Map(), obj = new Mem({ storage: { put: async o => { for (const [k, v] of Object.entries(o)) store.set(k, structuredClone(v)); }, get: async k => store.get(k) } });
+  const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const p256dh = b64u(await crypto.subtle.exportKey('raw', kp.publicKey)), au = b64u(crypto.getRandomValues(new Uint8Array(16)));
+  const mk = id => ({ endpoint: 'https://web.push.apple.com/' + id, keys: { p256dh, auth: au } });
+  const kv = { push: JSON.stringify({ subs: [mk('old')] }) }, dead = new Set();
+  const env = { CTRL_KEY: 'k'.repeat(32), DIAG_KEY: 'd'.repeat(32), MEM: { idFromName: n => n, get: () => ({ fetch: (u, init) => obj.fetch(new Request(u, init)) }) }, SV: { get: async k => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
+  const call = async (method, path, body, key) => { const r = await Wk.fetch(new Request('https://w.test' + path, { method, headers: key ? { 'X-Key': key } : {}, body: body ? JSON.stringify(body) : undefined }), env, { waitUntil() {} }); return { status: r.status, j: await r.json() }; };
+  const fetch0 = globalThis.fetch; globalThis.fetch = async u => new Response(null, { status: dead.has(String(u).split('/').pop()) ? 410 : 201 });
+  try {
+    const me = (await call('POST', '/subscribe', { sub: mk('me'), sec: 2, name: ' <Дмитро>\n', ack: true }, env.CTRL_KEY)).j.id;
+    assert.equal(me, await devId(mk('me').endpoint)); assert.equal(devName('я'.repeat(50)).length, 24);
+    await call('POST', '/subscribe', { sub: mk('me'), sec: 2, ack: true }, env.CTRL_KEY);   // щоденне оновлення без назви
+    const devs = async () => (await call('GET', '/subs', null, env.CTRL_KEY)).j.devices;
+    assert.deepEqual((await devs()).map(d => [d.name, d.ack]), [['', false], ['Дмитро', true]], 'назва очищена й не губиться; стара підписка — без назви');
+    assert.equal((await call('GET', '/subs')).status, 403, 'без ключа пристроїв не видно');
+    const T = Date.now(), D = net => [{ name: 'Квартира', cat: 'cz', online: true, v: { switch_1: true, cur_voltage: 230, cur_power: 90 }, u: {} }, { name: 'Мережа', cat: 'zndb', online: true, v: { cur_voltage: net }, u: {} }];
+    for (const [dt, v] of [[-9, 230], [-6, 0], [-3, 0]]) await homeTick(env, T + dt * 6e4, D(v), async () => {}, null, null);
+    let l = (await devs()).map(d => d.log); assert.ok(l.every(x => x.length === 1 && x[0].code === 201 && !x[0].shown && /зникло/.test(x[0].title)), 'надіслано обом, показ ще не підтверджено');
+    const m = l[1][0].m;
+    assert.equal((await call('POST', '/push/ack', { d: me, m, ok: true })).status, 200);
+    await call('POST', '/push/ack', { d: me, m: 1, ok: true }); await call('POST', '/push/ack', { d: 'f'.repeat(16), m, ok: true });
+    assert.equal((await call('POST', '/push/ack', { d: '__proto__', m, ok: true })).status, 400);
+    l = (await devs()).map(d => d.log); assert.ok(!l[0][0].shown && l[1][0].shown >= m && l[1].length === 1, 'підтверджено лише на своєму пристрої');
+    assert.equal(Object.keys(store.get('pl')).length, 2, 'чужі підтвердження нічого не створюють');
+    const dg = await call('GET', '/home/diag', null, env.DIAG_KEY); assert.equal(dg.j.subs, 2); assert.equal(dg.j.devs[1].name, 'Дмитро'); assert.ok(!JSON.stringify(dg.j).includes('push.apple.com'), 'адрес підписок назовні немає');
+    dead.add('old'); for (const dt of [0, 3]) await homeTick(env, T + dt * 6e4, D(230), async () => {}, null, null);
+    assert.deepEqual((await devs()).map(d => d.name), ['Дмитро'], 'мертву підписку прибрано'); assert.deepEqual(store.get('H').ev.pop().push, [410, 201]);
+    assert.equal((await call('POST', '/test', { endpoint: mk('me').endpoint })).j.success, true); assert.equal((await devs())[0].log.length, 3); assert.deepEqual(Object.keys(store.get('pl')), [me], 'журнал прибраного пристрою стерто');
+    let pl = {}; for (let i = 0; i < 15; i++) pl = plApply(pl, { add: [{ d: 'a', m: i, title: 't' }] }); assert.equal(pl.a.length, PL_KEEP);
+    env.MEM = { idFromName: n => n, get: () => ({ fetch: async () => { throw new Error('збій'); } }) };
+    assert.equal((await call('POST', '/test', { endpoint: mk('me').endpoint })).status, 429); { const P = JSON.parse(kv.push); delete P.subs[0].testAt; kv.push = JSON.stringify(P); }
+    assert.equal((await call('POST', '/test', { endpoint: mk('me').endpoint })).j.success, true, 'збій журналу не заважає пушу');
+  } finally { globalThis.fetch = fetch0; }
+  /* sw.js: спершу показ, потім підтвердження; без ack (пуші «Шо глянемо») — жодних запитів */
+  const vm = await import('node:vm'), code = (await import('node:fs')).readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
+  const run = async (data, fail) => { const on = {}, ev = []; const self = { addEventListener: (k, f) => { on[k] = f; }, registration: { showNotification: async () => { ev.push('show'); if (fail) throw new Error('ні'); } } };
+    vm.runInNewContext(code, { self, URL, Promise, setTimeout, JSON, fetch: async (u, o) => { ev.push([u, JSON.parse(o.body)]); } }); let p; on.push({ data: { json: () => data }, waitUntil: x => { p = x; } }); await p; return ev; };
+  const ack = { d: 'a'.repeat(16), m: 5 }, u = 'https://home.gfatalll.workers.dev/push/ack';
+  assert.deepEqual(await run({ title: 'x', ack }), ['show', [u, { ...ack, ok: true }]]); assert.deepEqual(await run({ title: 'x', ack }, true), ['show', [u, { ...ack, ok: false }]]); assert.deepEqual(await run({ title: 'x' }), ['show']);
+  n++; console.log('✓ Пристрої й підтвердження показу');
+}
 console.log(`\nУсі ${n} перевірок пройдено.`);
