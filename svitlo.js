@@ -566,19 +566,24 @@ async function registerSub(sub, name) {   // назву шлемо лише ко
   const ok = await r.json().catch(() => ({}));
   cache.set('sub', sub.endpoint); cache.set('reg', Date.now()); cache.set('devId', ok.id || null); if (ok.id) cache.set('ackV', 1);
 }
+/* прибрати підписку і з сервера, і з самого телефону (v119) */
+async function dropSub(sub) {
+  await fetch(LIVE + '/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
+  await sub.unsubscribe().catch(() => {});
+}
 async function pushOn() {
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') throw new Error('Дозвіл на сповіщення не надано. Його можна ввімкнути в Параметрах iPhone → Сповіщення.');
   const reg = await navigator.serviceWorker.ready;
   const pub = (await (await fetch(LIVE + '/vapid', { cache: 'no-store' })).json()).pub;
   let sub = await reg.pushManager.getSubscription();
-  if (sub && sub.options && sub.options.applicationServerKey && b64u(sub.options.applicationServerKey) !== pub) { await sub.unsubscribe(); sub = null; }
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(pub) });
+  if (sub) await dropSub(sub);   // v119: увімкнення — завжди нова підписка (стара на iOS може «зависнути»: Apple відповідає 201, а пуш не доходить)
+  sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(pub) });
   await registerSub(sub, cache.get('dev'));
 }
 async function pushOff() {
   const st = await pushState();
-  if (st.sub) await fetch(LIVE + '/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: st.sub.endpoint }) }).catch(() => {});
+  if (st.sub) await dropSub(st.sub);
   cache.set('sub', null);
 }
 /* оновити підписку на посереднику (секція, поріг) — при зміні налаштувань і раз на добу */
