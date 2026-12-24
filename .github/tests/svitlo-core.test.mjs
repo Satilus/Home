@@ -596,6 +596,10 @@ test('«Дім»: підлога й батарея однієї кімнати �
     const devs = async () => (await call('GET', '/subs', null, env.CTRL_KEY)).j.devices;
     assert.deepEqual((await devs()).map(d => [d.name, d.ack]), [['', false], ['Дмитро', true]], 'назва очищена й не губиться; стара підписка — без назви');
     assert.equal((await call('GET', '/subs')).status, 403, 'без ключа пристроїв не видно');
+    const oldId = await devId(mk('old').endpoint);   // v118: назвати інший пристрій зі списку
+    assert.equal((await call('POST', '/subs/name', { id: oldId, name: 'Кухня' })).status, 403);
+    assert.equal((await call('POST', '/subs/name', { id: 'f'.repeat(16), name: 'Кухня' }, env.CTRL_KEY)).status, 404);
+    assert.equal((await call('POST', '/subs/name', { id: oldId, name: ' Кухня ' }, env.CTRL_KEY)).j.name, 'Кухня'); assert.equal((await devs())[0].name, 'Кухня');
     const T = Date.now(), D = net => [{ name: 'Квартира', cat: 'cz', online: true, v: { switch_1: true, cur_voltage: 230, cur_power: 90 }, u: {} }, { name: 'Мережа', cat: 'zndb', online: true, v: { cur_voltage: net }, u: {} }];
     for (const [dt, v] of [[-9, 230], [-6, 0], [-3, 0]]) await homeTick(env, T + dt * 6e4, D(v), async () => {}, null, null);
     let l = (await devs()).map(d => d.log); assert.ok(l.every(x => x.length === 1 && x[0].code === 201 && !x[0].shown && /зникло/.test(x[0].title)), 'надіслано обом, показ ще не підтверджено');

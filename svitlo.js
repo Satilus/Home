@@ -558,10 +558,10 @@ async function pushState() {
   const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
   return { ok: true, sub, on: !!sub && Notification.permission === 'granted' && cache.get('sub') === sub.endpoint };
 }
-async function registerSub(sub) {
+async function registerSub(sub, name) {   // назву шлемо лише коли її змінюють тут: щоденне оновлення не має затирати назву, вписану з іншого пристрою
   const c = cfg();
   if (!ctrlKey()) throw new Error('Сповіщення про квартиру — лише з ключем керування: введи його нижче');
-  const r = await fetch(LIVE + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', ...keyHdr() }, body: JSON.stringify({ sub: sub.toJSON(), sec: Number(c.sec), ack: true, ...(cache.get('dev') != null ? { name: cache.get('dev') } : {}) }) });
+  const r = await fetch(LIVE + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', ...keyHdr() }, body: JSON.stringify({ sub: sub.toJSON(), sec: Number(c.sec), ack: true, ...(name != null ? { name } : {}) }) });
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.locked ? 'Посередник не прийняв підписку: ' + (j.error || 'потрібен ключ') : 'Посередник не прийняв підписку — спробуй ще раз'); }
   const ok = await r.json().catch(() => ({}));
   cache.set('sub', sub.endpoint); cache.set('reg', Date.now()); cache.set('devId', ok.id || null); if (ok.id) cache.set('ackV', 1);
@@ -574,7 +574,7 @@ async function pushOn() {
   let sub = await reg.pushManager.getSubscription();
   if (sub && sub.options && sub.options.applicationServerKey && b64u(sub.options.applicationServerKey) !== pub) { await sub.unsubscribe(); sub = null; }
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(pub) });
-  await registerSub(sub);
+  await registerSub(sub, cache.get('dev'));
 }
 async function pushOff() {
   const st = await pushState();
@@ -598,7 +598,7 @@ function devLine(d, now = Date.now()) {
 }
 function devHtml(list, me) {
   return `<h2 class="sec">Пристрої з пушами</h2><div class="box">${list.length ? list.map(d => { const [a, b, c] = devLine(d);
-    return `<div class="opt"><div><b>${esc(d.name || 'Без назви')}${d.id === me ? ' <span class="devme">цей пристрій</span>' : ''}</b><small>${esc(a)}</small>${b ? `<small class="${c ? 'dev-' + c : ''}">${esc(b)}</small>` : ''}</div></div>`; }).join('') : '<div class="muted" style="font-size:var(--f15)">Жоден пристрій не підписаний</div>'}</div>
+    return `<div class="opt"><div><b>${esc(d.name || 'Без назви')}${d.id === me ? ' <span class="devme">цей пристрій</span>' : ''}</b><small>${esc(a)}</small>${b ? `<small class="${c ? 'dev-' + c : ''}">${esc(b)}</small>` : ''}</div>${d.id === me ? '' : `<button class="testbtn" data-devname="${esc(d.id)}" data-name="${esc(d.name)}" aria-label="Назвати пристрій: ${esc(d.name || 'Без назви')}">Назвати</button>`}</div>`; }).join('') : '<div class="muted" style="font-size:var(--f15)">Жоден пристрій не підписаний</div>'}</div>
   <p class="note">«Показано» — телефон отримав пуш і передав його в Центр сповіщень. Банер і звук при цьому може сховати режим «Фокус».</p>`;
 }
 async function paintDevs() {
@@ -606,8 +606,9 @@ async function paintDevs() {
   try {
     const r = await fetch(LIVE + '/subs', { cache: 'no-store', headers: keyHdr() }), j = await r.json(), box = $('#devBox');
     if (!r.ok || !Array.isArray(j.devices) || !box) return;
+    if (box.querySelector('input')) return;   // саме вписують назву — не перемальовувати
     const me = cache.get('devId'); box.innerHTML = devHtml(j.devices, me);
-    const mine = j.devices.find(d => d.id === me), inp = $('#devInp'); if (mine && inp && !inp.value && document.activeElement !== inp) inp.value = mine.name;
+    const mine = j.devices.find(d => d.id === me), inp = $('#devInp'); if (mine) { cache.set('dev', mine.name); if (inp && document.activeElement !== inp) inp.value = mine.name; }
   } catch (e) {}
 }
 async function paintPush() {
@@ -669,9 +670,17 @@ document.addEventListener('click', async e => {
     toast(live ? 'Дані оновлено наживо' : after && after !== before ? 'Дані оновлено' : after ? 'Свіжих даних немає — посередник недоступний, показано останню перевірку' : 'Не вдалося оновити');
     return;
   }
+  const dn = e.target.closest('[data-devname]'); if (dn && !dn.disabled) {
+    const row = dn.closest('.opt'), old = row.querySelector('input');
+    if (!old) { row.firstElementChild.outerHTML = `<input class="devinp" type="text" maxlength="24" autocomplete="off" placeholder="Назва" aria-label="Назва пристрою" value="${esc(dn.dataset.name)}">`; dn.textContent = 'Зберегти'; row.querySelector('input').focus(); return; }
+    dn.disabled = true;
+    try { await ctrlPost('/subs/name', { id: dn.dataset.devname, name: old.value.trim() }); toast('Назву збережено'); old.remove(); await paintDevs(); }
+    catch (err) { toast(err.message || 'Не вдалося'); dn.disabled = false; }
+    return;
+  }
   const ds = e.target.closest('#devSave'); if (ds && !ds.disabled) {
     ds.disabled = true;
-    try { const st = await pushState(); if (!st.on) throw new Error('Спершу ввімкни сповіщення'); cache.set('dev', $('#devInp').value.trim()); await registerSub(st.sub); toast('Назву збережено'); paintDevs(); }
+    try { const st = await pushState(); if (!st.on) throw new Error('Спершу ввімкни сповіщення'); const nm = $('#devInp').value.trim(); await registerSub(st.sub, nm); cache.set('dev', nm); toast('Назву збережено'); paintDevs(); }
     catch (err) { toast(err.message || 'Не вдалося'); }
     ds.disabled = false; return;
   }

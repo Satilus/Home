@@ -49,12 +49,13 @@ export default {
       if (req.method === 'POST' && path === '/home/relay') { const no = await auth(req, env, 'ESP_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); return await relayPost(req, env, cors, ctx); }
       if (req.method === 'POST' && path === '/home/bat') { const no = await auth(req, env, 'ESP_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); return await batPost(req, env, cors, ctx); }
       /* усе про квартиру й підписки — лише з ключем CTRL_KEY (X-Key) */
-      const PRIV = (req.method === 'POST' && (path === '/subscribe' || path === '/tuya/cmd')) || (req.method === 'GET' && (path === '/tuya' || path === '/pushlog' || path === '/subs' || path === '/home/widget')) || path === '/home/cfg';
+      const PRIV = (req.method === 'POST' && (path === '/subscribe' || path === '/subs/name' || path === '/tuya/cmd')) || (req.method === 'GET' && (path === '/tuya' || path === '/pushlog' || path === '/subs' || path === '/home/widget')) || path === '/home/cfg';
       if (PRIV) { const no = await auth(req, env); if (no) return json({ success: false, configured: !!(env.TUYA_ID && env.TUYA_SECRET), locked: true, error: no.error }, no.status, cors); }
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
       if (req.method === 'GET' && path === '/pushlog' && env.SV) { const st = (await getJ(env, 'st')) || {}; const Hh = (await getJ(env, 'H')) || {}; return json({ checked: st.checked || null, err: st.err || null, tuyaErr: Hh.err || null, log: (st.log || []).map(x => ({ ...x, lagMin: x.since ? Math.round((x.t - x.since) / 6e4) : null })) }, 200, cors); }
       if (req.method === 'GET' && path === '/home/diag') { const no = await auth(req, env, 'DIAG_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); return await homeDiag(env, cors); }
       if (req.method === 'GET' && path === '/subs') { const devices = await pushDevices(env); return json({ count: devices.length, devices }, 200, cors); }
+      if (req.method === 'POST' && path === '/subs/name') return await nameDevice(req, env, cors);
       if (req.method === 'POST' && path === '/push/ack') return await pushAck(req, env, cors);
       if (req.method === 'POST' && path === '/test') return await testPush(req, env, cors);
       if (req.method === 'GET' && path === '/tuya') return await tuyaDevices(env, ctx, cors);
@@ -260,6 +261,13 @@ export function plApply(pl, op) {
   return L;
 }
 const plOp = (env, op) => memOp(env, null, [], op).catch(() => ({}));   // журнал не має заважати самим пушам
+/* назвати будь-який підписаний пристрій зі списку (v118): {id, name}, з ключем */
+async function nameDevice(req, env, cors) {
+  const b = await req.json().catch(() => null), P = (await env.SV.get('push', { type: 'json' })) || { subs: [] };
+  if (!b || typeof b.id !== 'string' || typeof b.name !== 'string') return json({ success: false, error: 'неправильні дані' }, 400, cors);
+  for (const s of P.subs) if (await devId(s.endpoint) === b.id) { s.name = devName(b.name); await env.SV.put('push', JSON.stringify(P)); return json({ success: true, name: s.name }, 200, cors); }
+  return json({ success: false, error: 'пристрій не знайдено' }, 404, cors);
+}
 async function pushAck(req, env, cors) {
   if (env.KEYRL && !(await env.KEYRL.limit({ key: 'ack:' + (req.headers.get('CF-Connecting-IP') || 'none') })).success) return json({ success: false, error: 'забагато запитів' }, 429, cors);
   const b = await req.json().catch(() => null);
