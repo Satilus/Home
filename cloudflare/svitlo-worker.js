@@ -361,9 +361,13 @@ export async function encryptPayload(keys, text) {
    (без банера й звуку): 20.12 пуш «світло зникло» (201) лягнув на місце вчорашнього «світло є» й не був помічений.
    Topic (заміна ще не доставлених на сервері пушів) лишається за типом події. */
 export const showTag = (tag, t) => (tag || 'svitlo') + '-' + t.toString(36);
+/* v120: Topic — 32 шістнадцяткові символи з хешу тегу. Раніше кирилицю й пробіли просто викидали: з «home-off-Підлога ванна»
+   лишалося «home-off-» (9 знаків) — Apple відповідала 400 (Topic має бути коректним base64url, довжина не може бути 4k+1),
+   і 25.12 пуші «Пристрій не на зв'язку» не дійшли; а кілька пристроїв ще й отримували один Topic і заміняли б один одного. */
+export const pushTopic = async tag => (await sha256hex(tag || 'svitlo')).slice(0, 32);
 async function sendPush(sub, msg, v) {
   try {
-    const r = await tfetch(sub.endpoint, { method: 'POST', headers: { Authorization: await vapidHeader(sub.endpoint, v), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'high', Topic: String(msg.tag || 'svitlo').replace(/[^\w-]/g, '').slice(0, 32) }, body: await encryptPayload(sub.keys, JSON.stringify({ ...msg, tag: showTag(msg.tag, Date.now()) })) });
+    const r = await tfetch(sub.endpoint, { method: 'POST', headers: { Authorization: await vapidHeader(sub.endpoint, v), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'high', Topic: await pushTopic(msg.tag) }, body: await encryptPayload(sub.keys, JSON.stringify({ ...msg, tag: showTag(msg.tag, Date.now()) })) });
     return r.status;
   } catch (e) { return 0; }
 }
@@ -619,20 +623,32 @@ export function boilerLine(b, src, offd = [], back = []) {
   const p = b.v.cur_power || 0;
   return p > 50 ? (src === 'inv' ? 'Бойлер гріє від інвертора (' + W(p) + ') — батарея сяде швидше ⚠️' : 'Бойлер уже гріє водичку 🛁') : 'Водичка в бойлері вже гаряча 🛁';
 }
+/* увімкнути назад те, що вимкнув економ-режим; що не на зв'язку чи не вдалося — лишається в H.ecoOff */
+async function ecoRestore(env, H, devs, cmd) {
+  const back = [], left = [];
+  for (const n of H.ecoOff) { const d = devs.find(x => x.name === n); if (!d) continue;
+    if (!d.online) { left.push(n); continue; }
+    try { await cmd(env, d, kindOf(d) === 'boiler' ? 'switch_1' : 'switch', true); back.push(n); } catch (e) { left.push(n); } }
+  H.ecoOff = left;
+  return back;
+}
 export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, batIn, relIn) {
   const rel = relIn !== undefined ? relIn : devsIn ? null : await getRel(env).catch(() => null), loc = relFresh(rel, now);
   if (!devsIn && !loc && (!env.TUYA_ID || !env.TUYA_SECRET)) return null;
   const H = (await getJ(env, 'H')) || {}, before = JSON.stringify(H), msgs = [];
   /* реле від ESP32 свіжі — Tuya лише для бойлера й підлоги (знімок до 15 хв); інакше — свіжий запит до Tuya, як раніше. Збій Tuya записуємо в H.err (видно в /pushlog) */
-  let base = devsIn;
+  let base = devsIn, baseAt = now;
+  /* v120: поки економ-режим має що повернути після відключення (H.ecoOff при мережі) — завжди свіжий запит до Tuya,
+     а не знімок до 15 хв: інакше 25.12 сервер бачив пристрої «не на зв'язку» зі знімка часів відключення й не вмикав бойлер */
+  const needFresh = !loc || (H.src === 'grid' && (H.ecoOff || []).length > 0);
   if (!base) {
-    try { base = env.TUYA_ID && env.TUYA_SECRET ? (await getHome(env, !loc, LOCAL_TTL)).devs : []; if (H.err) delete H.err; }
+    try { const hs = env.TUYA_ID && env.TUYA_SECRET ? await getHome(env, needFresh, LOCAL_TTL) : null; base = hs ? hs.devs : []; baseAt = hs && hs.at || now; if (H.err) delete H.err; }
     catch (e) {
       TUYA_TOKEN = null; const m = String(e && e.message || e).slice(0, 160);
       if (!H.err || H.err.m !== m || now - H.err.t > 36e5) { H.err = { t: now, m }; await putJ(env, 'H', H).catch(() => {}); }
       console.error('Tuya:', m);
       if (!loc) return { error: m };
-      base = HOME ? HOME.devs : [];
+      base = HOME ? HOME.devs : []; baseAt = HOME ? HOME.at : 0;
     }
   }
   const bat = batIn !== undefined ? batIn : await getBat(env).catch(() => null);
@@ -640,8 +656,8 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
   H.off ||= {}; H.low ||= {}; H.ecoOff ||= [];
   /* світло від міста для друзів (v114): перший раз — з уже відомого джерела, без пуша */
   if (!H.city && (H.src === 'grid' || H.src === 'inv')) { H.city = H.src === 'grid' ? 'on' : 'off'; H.cityAt = (H.city === 'off' && H.lostAt) || H.srcAt || now; }
-  const raw = steadySrc(homeSrc(devs), H), apt = devs.find(d => kindOf(d) === 'apt');
-  const boil = devs.find(d => kindOf(d) === 'boiler');
+  const raw = steadySrc(homeSrc(devs), H);
+  let apt = devs.find(d => kindOf(d) === 'apt'), boil = devs.find(d => kindOf(d) === 'boiler');
   /* зміна джерела — лише після двох однакових замірів поспіль (≈ 3 хв): одне хибне значення не вимкне бойлер і не дасть пуша.
      Якщо ж свіжі дані домашньої батареї (ESP32) кажуть те саме — розряд, коли реле показують інвертор, чи заряд/спокій, коли мережу, — досить одного заміру */
   let go = false, at = now;
@@ -652,6 +668,10 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
     else H.pend = { src: raw, t: now };
   }
   if (H.pend && (go || H.pend.src !== raw)) delete H.pend;
+  if (go && (raw === 'grid' || raw === 'on') && !devsIn && env.TUYA_ID && env.TUYA_SECRET && now - baseAt > 60e3) {
+    /* мережа повернулась, а знімок Tuya старий (поки ESP32 міряє реле, Tuya беремо раз на 15 хв) — для економ-режиму потрібен свіжий */
+    try { const hs = await getHome(env, true); devs.splice(0, devs.length, ...applyRelay(hs.devs, rel, now, bat)); baseAt = hs.at || now; apt = devs.find(d => kindOf(d) === 'apt'); boil = devs.find(d => kindOf(d) === 'boiler'); } catch (e) {}
+  }
   if (go) {
     const src = raw, was = H.src;
     /* v112: «після …» — від моменту, коли зникла мережа (інвертор → зовсім темно → мережа — увесь час без мережі) */
@@ -666,10 +686,11 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
       H.ecoOff = [...new Set([...H.ecoOff, ...offd])];   // v112: інвертор→темно→інвертор не губить те, що вимкнули на початку
     }
     if (src === 'grid' && H.ecoOff.length) {
-      for (const n of H.ecoOff) { const d = devs.find(x => x.name === n); if (!d || !d.online) continue; const k = kindOf(d);
-        try { await cmd(env, d, k === 'boiler' ? 'switch_1' : 'switch', true); back.push(n); } catch (e) {} }
-      H.ecoOff = [];
+      back = await ecoRestore(env, H, devs, cmd);
+      if (H.ecoOff.length) H.ecoTry = at;   // що не ввімкнулось (ще не на зв'язку) — пробуємо на наступних перевірках
     }
+    /* мережа повернулась — пристрої ще підключаються до Wi-Fi: «не на зв'язку» рахуємо від цього моменту, а не від початку відключення */
+    if (src === 'grid' || src === 'on') for (const o of Object.values(H.off)) if (!o.sent) o.t = Math.max(o.t, at);
     /* пуш: кольорові кола «Світлофора» 🟢 є / 🟡 інвертор / 🔴 зовсім темно + текст «Тю» (обрано 16.12.2026), рядок «♨️ …» про бойлер + речення про бойлер і що ще вимкнув чи ввімкнув економ-режим */
     if (was) {
       const pw = W(apt && apt.v.cur_power);
@@ -694,6 +715,15 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
     const offW = offd.reduce((a, n) => { const d = devs.find(x => x.name === n); return a + (d && typeof d.v.cur_power === 'number' ? d.v.cur_power : 0); }, 0);
     runLog(H, was, src, at, bat, apt, offW);
   }
+  /* v120: економ-режим не зміг увімкнути все одразу після відключення — пробуємо з кожною перевіркою до години, із пушем про повернене */
+  if (!go && H.src === 'grid' && H.ecoOff.length) {
+    const back = await ecoRestore(env, H, devs, cmd);
+    if (back.length) {
+      const bb = boil && back.includes(boil.name), o = back.filter(n => !boil || n !== boil.name);
+      msgs.push({ title: bb ? '♨️ Тю, бойлер знову працює' : '🌿 Тю, усе повернув', body: [bb ? 'Економ-режим увімкнув його, щойно бойлер вийшов на зв\'язок.' : '', o.length ? '🌿 ' + o.join(', ') + (o.length > 1 ? ' знову працюють' : ' знову працює') : ''].filter(Boolean).join('\n'), tag: 'home-eco' });
+    }
+    if (H.ecoOff.length && now - (H.srcAt || now) > 60 * 6e4) { H.ecoLost = H.ecoOff; H.ecoOff = []; }   // за годину так і не з'явились — перестаємо пробувати
+  }
   /* бойлер почав гріти від інвертора пізніше (без економ-режиму) — нагадати один раз */
   const src = H.src || raw;
   const heating = src === 'inv' && boil && boil.online && boil.v.switch_1 && (boil.v.cur_power || 0) > 50;
@@ -708,7 +738,8 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
     const isApt = kindOf(d) === 'apt';
     if (aptOff && !isApt) continue;
     const o = H.off[d.name];
-    if (!d.online) { if (!o) H.off[d.name] = { t: now, src: H.src || null }; else if (!o.sent && now - o.t > 10 * 60e3) {
+    /* v120: час «не на зв'язку» — за знімком Tuya (baseAt), а не за годинником: старий знімок не дає хибних пушів */
+    if (!d.online) { if (!o) H.off[d.name] = { t: Math.min(now, baseAt), src: H.src || null }; else if (!o.sent && baseAt - o.t > 10 * 60e3) {
       const dark = isApt && (o.src || H.src) === 'inv', soc = bat && typeof bat.soc === 'number' ? bat.soc : null;
       msgs.push(dark ? { title: '🔴 Тю, схоже, зовсім темно', body: `Квартира не на зв'язку ${fmtDur(now - o.t)} — мабуть, батарея сіла й інвертор вимкнувся${soc != null ? ` (останній заряд ${soc} %)` : ''}.`, tag: 'home-src' }
         : { title: '📡 Пристрій не на зв\'язку', body: `«${d.name}» не відповідає ${fmtDur(now - o.t)}`, tag: 'home-off-' + d.name.slice(0, 20) }); o.sent = true; } }

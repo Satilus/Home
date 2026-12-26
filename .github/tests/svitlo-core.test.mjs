@@ -626,4 +626,32 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.deepEqual(await run({ title: 'x', ack }), ['show', [u, { ...ack, ok: true }]]); assert.deepEqual(await run({ title: 'x', ack }, true), ['show', [u, { ...ack, ok: false }]]); assert.deepEqual(await run({ title: 'x' }), ['show']);
   n++; console.log('✓ Пристрої й підтвердження показу');
 }
+{ /* v120: Topic пуша — коректний base64url однакової довжини; економ-режим повертає бойлер, щойно той вийде на зв'язок */
+  const { homeTick, pushTopic } = await import('../../cloudflare/svitlo-worker.js');
+  const t1 = await pushTopic('home-off-Підлога ванна'), t2 = await pushTopic('home-off-Підлога кухня');
+  assert.ok(/^[0-9a-f]{32}$/.test(t1) && t1 !== t2, 'Topic — 32 символи [0-9a-f], різний для різних пристроїв (раніше «home-off-» → 400 від Apple)');
+  const kv = {}; const env = { SV: { get: async (k) => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
+  const dev = (name, v, extra = {}) => ({ name, cat: 'cz', online: true, v, u: { cur_voltage: 'V', cur_power: 'W' }, ...extra });
+  const apt = () => dev('Квартира', { switch_1: true, cur_voltage: 220, cur_power: 200 });
+  const net = on => dev('Мережа', { switch_1: true, cur_voltage: on ? 221 : 0 });
+  const boil = (on, online = true) => dev('Бойлер', { switch_1: on, cur_power: 0 }, { online });
+  const sent = []; const cmd = async (e, d, code, val) => { sent.push([d.name, code, val]); };
+  const T0 = Date.parse('2026-12-25T00:00:00+02:00');
+  kv.home = JSON.stringify({ eco: true });
+  await homeTick(env, T0 + 9 * M, [apt(), net(true), boil(true)], cmd);
+  sent.length = 0;
+  await homeTick(env, T0 + 15 * M, [apt(), net(false), boil(true)], cmd); await homeTick(env, T0 + 18 * M, [apt(), net(false), boil(true)], cmd);
+  assert.deepEqual(sent, [['Бойлер', 'switch_1', false]]); sent.length = 0;
+  /* мережа повернулась, а бойлер ще не на зв'язку — лишається в черзі */
+  await homeTick(env, T0 + 300 * M, [apt(), net(true), boil(false, false)], cmd);
+  let r = await homeTick(env, T0 + 303 * M, [apt(), net(true), boil(false, false)], cmd);
+  assert.equal(r.src, 'grid'); assert.deepEqual(sent, [], 'бойлер не на зв\'язку — ще не вмикаємо');
+  assert.deepEqual(JSON.parse(kv.home).ecoOff, ['Бойлер'], 'але й не забуваємо');
+  assert.ok(!r.msgs.some(m => (m.tag || '').startsWith('home-off')), 'одразу після повернення мережі — без пуша «не на зв\'язку»');
+  r = await homeTick(env, T0 + 306 * M, [apt(), net(true), boil(false)], cmd);
+  assert.deepEqual(sent, [['Бойлер', 'switch_1', true]], 'вийшов на зв\'язок — увімкнули');
+  assert.ok(r.msgs.some(m => m.tag === 'home-eco' && /бойлер знову працює/.test(m.title)), 'пуш, що бойлер знову працює');
+  assert.deepEqual(JSON.parse(kv.home).ecoOff, []);
+  n++; console.log('✓ v120: Topic пуша коректний; економ-режим повертає бойлер, коли той вийде на зв\'язок');
+}
 console.log(`\nУсі ${n} перевірок пройдено.`);
