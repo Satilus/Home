@@ -13,8 +13,7 @@
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<script src="shared.js?v=121"></script>
-<script src="svitlo-theme.js?v=121"></script>
+<script src="shared.js?v=122"></script>
 <style>
 /* v115: шкала тексту (8 розмірів) і заокруглень (8 / 16 / 26 / капсула). На iPhone rem = системний розмір тексту (Dynamic Type):
    за звичайного налаштування 17 px — ті самі розміри, більший текст росте до ×1,3, меншим за звичайний не стає */
@@ -337,7 +336,6 @@ html,body{overflow-x:hidden}
 /* налаштування */
 .opt{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:.5px solid var(--sep)}
 .opt:first-child{border-top:0;padding-top:0}.opt:last-child{padding-bottom:0}
-.thopt{width:100%;font:inherit;color:inherit;background:none;border-left:0;border-right:0;border-bottom:0;text-align:left;cursor:pointer}.thopt .chk{color:var(--tint);font-weight:600;font-size:var(--f17);visibility:hidden}.thopt[aria-checked="true"] .chk{visibility:visible}
 .appver{text-align:center;font-size:var(--f11);color:var(--muted);opacity:.45;margin:18px 0 4px;letter-spacing:.3px}
 .opt{min-height:44px}.opt b{font-size:var(--f17);font-weight:400;display:block}.opt small{font-size:var(--f13);color:var(--muted);display:block}
 .sw{position:relative;flex:none;width:51px;height:31px;border-radius:var(--r16);border:0;background:var(--seg);transition:background .25s}
@@ -369,7 +367,7 @@ h2.sec{margin:14px 4px 8px}
 .updrow{display:flex;align-items:center;gap:12px}.updrow .tbtn{flex:none;width:auto;padding:0 22px}.mon .updrow .upd{margin:0;flex:1;min-width:0;text-align:left;line-height:1.3}
 .legend{gap:4px 10px;margin-top:8px;font-size:var(--f13)}
 </style>
-<link rel="stylesheet" href="glass.css?v=121">
+<link rel="stylesheet" href="glass.css?v=122">
 <style>
 /* акцент — системний синій: червоний у застосунку означає «немає живлення», тож кнопки й вибір не мають бути червоними (Apple HIG) */
 :root,:root[data-theme]{--tint:#007AFF}
@@ -403,7 +401,7 @@ body::before{display:none!important}
 .stc h2.tint{color:var(--ct)}
 .dsl{display:flex;align-items:center;gap:12px;font-size:var(--f15);color:var(--muted)}
 /* v115 — за дизайн-аудитом: текстові відтінки, 44 px для натискання, порожні стани з однією дією */
-.testbtn,.tbtn,.step button,.tabbar button[aria-pressed=true],#batDet summary,.tlv-old summary,.navback,.note a,.thopt .chk{color:var(--tintT)}
+.testbtn,.tbtn,.step button,.tabbar button[aria-pressed=true],#batDet summary,.tlv-old summary,.navback,.note a{color:var(--tintT)}
 .tlv-all summary{color:var(--ink)}
 .warn,.pw-warn{color:var(--offT)}
 .sw::before{content:"";position:absolute;inset:-7px 0}
@@ -434,8 +432,7 @@ h2.sec{line-height:1.485}   /* висота рядка як до v115 — вир
 /* v121: вміст під панеллю вкладок розчиняється в тлі, а не визирає з-за неї */
 html[data-tab=home] .tabbar::before{content:"";position:absolute;z-index:-1;left:-100vw;right:-100vw;top:-12px;bottom:-60px;pointer-events:none;background:linear-gradient(transparent,var(--bg) 14px)}
 </style>
-<script src="motion.js?v=121" defer></script>
-<link rel="stylesheet" href="svitlo-themes.css?v=121">
+<script src="motion.js?v=122" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -453,8 +450,8 @@ html[data-tab=home] .tabbar::before{content:"";position:absolute;z-index:-1;left
   <button data-tab="dtek" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17h2"/></svg>Графік</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=121"></script>
-<script src="svitlo-home.js?v=121"></script>
-<script src="svitlo.js?v=121"></script>
+<script src="svitlo-core.js?v=122"></script>
+<script src="svitlo-home.js?v=122"></script>
+<script src="svitlo.js?v=122"></script>
 </body>
 </html>

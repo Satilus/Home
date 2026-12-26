@@ -184,13 +184,6 @@ function changesHtml(list, now) {
 
 /* ---------- екран «Налаштування» (⚙ у заголовку) ---------- */
 const syncOn = () => { try { return !!(JSON.parse(localStorage.getItem('sync.cfg') || '{}') || {}).token; } catch (_) { return false; } };
-const THEMES = [['classic', 'Класична', 'Як завжди'], ['xmas', 'Різдвяна', 'Гірлянда, сніг і бантики 🎄'], ['easter', 'Великодня', 'Пастель, крашанки й квіти 🐣']];
-document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('.thopt'); if (!b) return;
-  const t = b.dataset.th; setCfg({ theme: t }); if (window.SvitloTheme) window.SvitloTheme(t);
-  document.querySelectorAll('.thopt').forEach(x => x.setAttribute('aria-checked', String(x === b)));
-  if (window.TyuSound) TyuSound.play('click');
-});
 function renderSettings() {
   const c = cfg(), secs = (status && status.sections) || [], s = secs.find(x => x.id === Number(c.sec));
   let h = `<h2 class="sec" style="margin-top:8px">Сповіщення</h2><div class="box" id="pushBox">
@@ -204,11 +197,6 @@ function renderSettings() {
     <div class="opt"><div><b>Ключ керування</b><small>${ctrlKey() ? 'Збережено на цьому пристрої' : 'Той самий, що в секреті CTRL_KEY у Cloudflare. Без нього дані квартири й сповіщення недоступні'}</small></div>${ctrlKey() ? '<button class="testbtn" id="ctrlForget">Забути</button>' : ''}</div>
     ${ctrlKey() ? '' : '<div class="opt"><input id="ctrlInp" type="password" autocomplete="off" placeholder="Ключ" aria-label="Ключ керування" style="flex:1;font:inherit;font-size:var(--f17);border:0;border-radius:10px;background:var(--fill);color:var(--ink);padding:8px 12px;min-width:0"><button class="testbtn" id="ctrlSave">Зберегти</button></div>'}
     <div class="opt"><div><b>Економ-режим</b><small>Коли квартира переходить на інвертор — вимкнути бойлер і теплу підлогу, а з поверненням мережі — увімкнути назад лише те, що вимкнув сам</small></div><button class="sw" id="ecoSw" role="switch" aria-checked="false" aria-label="Економ-режим" disabled></button></div>
-  </div>
-`;
-  const th = window.SvitloTheme ? window.SvitloTheme() : 'classic';
-  h += `  <h2 class="sec">Оформлення</h2><div class="box" role="radiogroup" aria-label="Тема оформлення">
-    ${THEMES.map(([k, n, d]) => `<button class="opt thopt" role="radio" data-th="${k}" aria-checked="${k === th}"><div><b>${n}</b><small>${d}</small></div><span class="chk" aria-hidden="true">✓</span></button>`).join('')}
   </div>
 `;
   h += `  <h2 class="sec">Секція</h2><div class="box">
