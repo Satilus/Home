@@ -13,8 +13,8 @@
 <link rel="apple-touch-icon" href="icons/svitlo-180.png">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<script src="shared.js?v=120"></script>
-<script src="svitlo-theme.js?v=120"></script>
+<script src="shared.js?v=121"></script>
+<script src="svitlo-theme.js?v=121"></script>
 <style>
 /* v115: шкала тексту (8 розмірів) і заокруглень (8 / 16 / 26 / капсула). На iPhone rem = системний розмір тексту (Dynamic Type):
    за звичайного налаштування 17 px — ті самі розміри, більший текст росте до ×1,3, меншим за звичайний не стає */
@@ -369,7 +369,7 @@ h2.sec{margin:14px 4px 8px}
 .updrow{display:flex;align-items:center;gap:12px}.updrow .tbtn{flex:none;width:auto;padding:0 22px}.mon .updrow .upd{margin:0;flex:1;min-width:0;text-align:left;line-height:1.3}
 .legend{gap:4px 10px;margin-top:8px;font-size:var(--f13)}
 </style>
-<link rel="stylesheet" href="glass.css?v=120">
+<link rel="stylesheet" href="glass.css?v=121">
 <style>
 /* акцент — системний синій: червоний у застосунку означає «немає живлення», тож кнопки й вибір не мають бути червоними (Apple HIG) */
 :root,:root[data-theme]{--tint:#007AFF}
@@ -418,9 +418,24 @@ h2.sec{line-height:1.485}   /* висота рядка як до v115 — вир
 #warnH{scroll-margin-top:calc(64px + env(safe-area-inset-top))}
 .ind-fill{border-radius:12px}   /* вкладена в рамку 16 px з відступом 4 px */
 @media (prefers-color-scheme:dark){.slot.cur{background:#4A515B}}
+/* v121: картка «Квартира» — угорі скільки триває стан, під індикатором споживання й напруга порівну */
+:root{--bat0:#FF9F0A}@media (prefers-color-scheme:dark){:root{--bat0:#FFB340}}
+.hm-since{flex-wrap:nowrap}.hm-since b{font-size:var(--f34)}.hm-since span{white-space:nowrap}
+.hm-apt .hm-since{margin-top:4px}.hm-apt .ind{margin:12px 0 0}
+.hm-use{display:flex;margin:11px 0 0;line-height:1.2;font-size:var(--f13);color:var(--muted)}
+.hm-use span{flex:1;display:flex;justify-content:space-between;align-items:baseline;gap:6px;white-space:nowrap}
+.hm-use span+span{margin-left:14px;padding-left:14px;border-left:.5px solid var(--sep)}
+.hm-use b{font-size:var(--f17);font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+/* v121: схема займає рівно стільки, щоб картка закінчилась за 12 px над панеллю вкладок (fitHome) */
+.hm-pw{padding-top:16px}.pw-flow{margin-top:var(--fitT,14px)}#batDet{margin-top:var(--fitG,12px)}#batDet summary{min-height:50px}
+.flow2{height:var(--flowH,auto);aspect-ratio:340/190}
+.flow2 .fp{vector-effect:non-scaling-stroke}
+.hm-pw .flow2,.hm-pw .pw-flow,#batDet{transition:none!important}   /* інакше при «Зменшенні руху» fitHome міряє старі відступи */
+/* v121: вміст під панеллю вкладок розчиняється в тлі, а не визирає з-за неї */
+html[data-tab=home] .tabbar::before{content:"";position:absolute;z-index:-1;left:-100vw;right:-100vw;top:-12px;bottom:-60px;pointer-events:none;background:linear-gradient(transparent,var(--bg) 14px)}
 </style>
-<script src="motion.js?v=120" defer></script>
-<link rel="stylesheet" href="svitlo-themes.css?v=120">
+<script src="motion.js?v=121" defer></script>
+<link rel="stylesheet" href="svitlo-themes.css?v=121">
 </head>
 <body>
 <div class="wrap">
@@ -438,8 +453,8 @@ h2.sec{line-height:1.485}   /* висота рядка як до v115 — вир
   <button data-tab="dtek" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17h2"/></svg>Графік</button>
 </nav></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="svitlo-core.js?v=120"></script>
-<script src="svitlo-home.js?v=120"></script>
-<script src="svitlo.js?v=120"></script>
+<script src="svitlo-core.js?v=121"></script>
+<script src="svitlo-home.js?v=121"></script>
+<script src="svitlo.js?v=121"></script>
 </body>
 </html>

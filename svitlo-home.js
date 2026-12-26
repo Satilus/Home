@@ -75,7 +75,7 @@
     const icB = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="18.5" rx="3"/><path d="M10 1.5h4"/><rect x="7.5" y="${(19.8 - fh).toFixed(1)}" width="9" height="${fh}" rx="1.2" fill="currentColor" stroke="none" opacity=".55"/><path d="m13 7-2.6 4.4h3.2L11 16" stroke-width="2.2"/></svg>`;
     const ats = city ? 'від мережі' : unk ? 'невідомо' : home ? 'від АКБ' : 'немає живлення';
     return `<div class="flow2">
-      <svg viewBox="0 0 340 190" aria-hidden="true">
+      <svg viewBox="0 0 340 190" preserveAspectRatio="none" aria-hidden="true">
         ${ln('M72 40H143', city, 'g')}
         ${ln('M197 40H268', home && src, src)}
         ${ln('M170 132V112', dis || (!city && !unk && home), 'b')}
@@ -110,6 +110,7 @@
     off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.6 2 5 13.4h6.1L9.9 22 19 10.3h-6.2z"/><path d="M3 3l18 18"/></svg>',
     unk: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>'
   };
+  const batMix = (soc, T = '') => `color-mix(in oklab, var(--bat${T}) ${Math.round(Math.max(0, Math.min(1, (soc - 10) / 80)) * 100)}%, var(--off${T}))`;
   function ind(k, pct, aria, label) {
     if (pct != null) pct = Math.max(0, Math.min(100, Math.round(pct)));
     const bat = k === 'battery' || k === 'off' || k === 'inv';
@@ -118,7 +119,7 @@
       : k === 'battery' ? (pct == null ? lab(IG.bolt, 'Від батарей') : `<div class="ind-fill" style="width:max(0px,calc(${pct}% - 8px))"></div>`)
       : k === 'inv' ? (pct == null ? lab(IG.bolt, 'Інвертор') : `<div class="ind-fill" style="width:max(0px,calc(${pct}% - 8px))"></div>`) : k === 'off' ? lab(IG.off, 'Немає живлення') : lab(IG.unk, 'Немає даних');
     const fill = (k === 'battery' || k === 'inv') && pct != null;
-    return `<div class="ind k-${k}${fill && pct < 20 ? ' low' : ''} s-${bat ? 'bat' : 'flat'}" role="img" aria-label="${esc((aria || '') + (pct != null ? ', заряд ' + pct + '%' : ''))}">
+    return `<div class="ind k-${k}${fill && pct < 20 ? ' low' : ''} s-${bat ? 'bat' : 'flat'}" ${fill ? ` style="--yel:${batMix(pct)}"` : ''} role="img" aria-label="${esc((aria || '') + (pct != null ? ', заряд ' + pct + '%' : ''))}">
       <div class="ind-body">${inner}</div>${bat ? '<div class="ind-nub"></div>' : ''}${fill ? `<div class="ind-pct">${pct}%</div>` : ''}
     </div>`;
   }
@@ -200,6 +201,23 @@
     }
     return warn;
   }
+  /* v121: скільки вже триває поточний стан квартири (джерело з Worker: H.src/H.srcAt), наживо */
+  const MON = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+  const lasts = ms => { const m = Math.max(0, Math.floor(ms / 60e3)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d} д ${h % 24} год` : h ? `${h} год ${m % 60} хв` : `${m} хв`; };
+  function dayWord(t, now) {
+    const a = new Date(t), b = new Date(now), d0 = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const dd = Math.round((d0(b) - d0(a)) / 864e5), date = a.getDate() + ' ' + MON[a.getMonth()];
+    return dd === 0 ? 'сьогодні, ' + date : dd === 1 ? 'вчора, ' + date : date;
+  }
+  function sinceHtml(T, k, now) {
+    const want = { on: ['grid', 'on', 'inv'], inv: ['inv'], off: ['none'] }[k];
+    if (!want || !T.srcAt || !want.includes(T.src) || T.srcAt > now) return '';
+    /* «Світло є від мережі» рахуємо з повернення мережі; «on» (джерело невідоме) — так само від останньої зміни */
+    const hm = new Date(T.srcAt).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+    const what = k === 'off' ? 'темно' : T.src === 'inv' ? 'на інверторі' : 'світло є';
+    return `<div class="hm-pow hm-since"><b data-since="${+T.srcAt}">${lasts(now - T.srcAt)}</b><span>${what} з ${hm}<br>${dayWord(T.srcAt, now)}</span></div>`;
+  }
+  if (typeof document !== 'undefined') setInterval(() => { for (const e of document.querySelectorAll('[data-since]')) e.textContent = lasts(Date.now() - +e.dataset.since); }, 15e3);
   function realHtml(T, kind, now = Date.now(), fail = false) {
     if (!T) return fail ? empty('Немає зв\'язку з квартирою', 'Дані з\'являться самі, щойно повернеться інтернет.', 'retryHome', 'Спробувати ще') : '<div class="skel" role="img" aria-label="Завантаження даних квартири"></div>';
     if (!T.success && T.locked) return empty('Потрібен ключ керування', 'Без нього не видно квартиру й батарею. Ключ вводиться один раз на цьому пристрої.', 'goKey', 'Ввести ключ');
@@ -219,8 +237,9 @@
       out += `<div class="box stc hm-apt" style="--c:${col};--ct:${colT}">
         <div class="st-top"><i></i>Квартира</div>
         <h2>${st[1]}${st[2] ? ` <em>${st[2]}</em>` : ''}</h2>
-        ${apt.online && on ? `<div class="hm-pow"><b>${esc(W(p))}</b><span>споживає квартира${v != null ? '<br>' + nf(v, 0) + ' В' : ''}</span></div>` : ''}
+        ${sinceHtml(T, st[0], now) || (apt.online && on ? `<div class="hm-pow"><b>${esc(W(p))}</b><span>споживає квартира${v != null ? '<br>' + nf(v, 0) + ' В' : ''}</span></div>` : '')}
         ${ind(st[0], st[0] === 'inv' && batFresh(T, Date.now()) ? T.battery.soc : null, st[1] + (st[2] ? ' ' + st[2] : ''), st[0] === 'on' && city == null ? 'Світло є' : '')}
+        ${apt.online && on && sinceHtml(T, st[0], now) ? `<div class="hm-use"><span>Споживання <b>${esc(W(p))}</b></span>${v != null ? `<span>Напруга <b>${nf(v, 0)} В</b></span>` : ''}</div>` : ''}
       </div>`;
     }
     out += SPLIT;
@@ -280,8 +299,9 @@
     }
     const d = T && T.battery ? realBat(T, kind, now) : demo(kind, segs, now);
     /* робота від батареї — скрізь помаранчева: смуга, кільце й напис (v115) */
-    const col = !d.stale && d.soc > 20 && (d.batW < 0 || d.onInv) ? 'var(--bat)' : d.stale ? 'var(--unk)' : d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
-    const mode = d.stale ? ['Немає зв\'язку з батареєю', 'var(--unk)'] : { charge: ['Батарея заряджається', 'var(--onT)'], grid: ['Батарея повна', 'var(--onT)'], idle: ['Батарея очікує', 'var(--onT)'], battery: ['Батарея віддає енергію', 'var(--batT)'] }[d.mode];
+    /* v121 (Дмитро): під час розряду колір батареї плавно йде від помаранчевого --bat (≥ 90 %) до червоного --off (≤ 10 %); від мережі — як раніше */
+    const col = d.stale ? 'var(--unk)' : d.batW < 0 || d.onInv ? batMix(d.soc) : d.soc <= 20 ? 'var(--off)' : d.soc <= 50 ? 'var(--bat)' : 'var(--on)';
+    const mode = d.stale ? ['Немає зв\'язку з батареєю', 'var(--unk)'] : { charge: ['Батарея заряджається', 'var(--onT)'], grid: ['Батарея повна', 'var(--onT)'], idle: ['Батарея очікує', 'var(--onT)'], battery: ['Батарея віддає енергію', batMix(d.soc, 'T')] }[d.mode];
     /* час роботи від батареї (з v98): під час розряду — за поточним розрядом; від мережі — скільки протримається квартира за її поточного споживання (ККД інвертора ≈ 90 %) */
     /* час роботи (з v103): енергія в батареї (А·год × В) ÷ скільки бере інвертор — споживання квартири за реле ÷ ККД 0,93 + ≈ 40 Вт
        власних потреб інвертора ≈ 40 Вт (як batDraw у Worker); без даних реле — за розрядом батареї */
@@ -311,7 +331,7 @@
         <div class="pw-txt">${d.demo ? '<span class="demo-tag">Демо</span>' : ''}<b style="color:${mode[1]}">${mode[0]}</b><small>${eta}<br>${rt}</small></div>
       </div>
       ${d.warn && d.warn.length ? `<div class="pw-warn">${d.warn.map(esc).join('<br>')}</div>` : ''}
-      ${d.stale ? '' : `<div class="pw-flow">${flow(d)}</div>`}
+      ${d.stale ? '' : `<div class="pw-flow"${d.batW < 0 || d.onInv ? ` style="--bat:${col.replace('var(--bat)', 'var(--bat0)')}"` : ''}>${flow(d)}</div>`}
       <details id="batDet"${detOpen ? ' open' : ''}><summary>Докладніше про батарею${chev}</summary>
         <div class="pw-det">
           ${kv('Заряд', nf(d.remain) + ' з ' + nf(d.full, 0) + ' А·год')}${kv('Напруга', nf(d.volt, 2) + ' В')}${kv('Струм', (d.amp > 0 ? '+' : '') + nf(d.amp, 1) + ' А')}${kv('Потужність', (d.batW > 0 ? '+' : '') + Math.round(d.batW) + ' Вт')}${useLoad && (d.batW < 0 || d.onInv) ? kv('Бере інвертор (оцінка)', '≈ ' + Math.round(draw) + ' Вт') : ''}${useLoad && !(d.batW < 0 || d.onInv) ? kv('Прогноз без світла — квартира', '≈ ' + W(fut) + (d.ecoW > 20 ? ', бойлер вимкне економ-режим' : '')) : ''}${d.typ ? kv('Зазвичай під час відключень', '≈ ' + nf(d.typ.ah) + ' А·год за год · ' + d.typ.n + ' відкл.') : ''}${fact ? kv('За фактом, остання година', '≈ ' + Math.round(fact) + ' Вт') : ''}${d.temp != null ? kv('Температура', (d.temps && d.temps.length > 1 ? nf(Math.min(...d.temps)) + '…' : '') + nf(d.temp) + ' °C') : ''}${d.cycles != null ? kv('Цикли заряду', d.cycles) : ''}

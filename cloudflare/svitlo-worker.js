@@ -503,7 +503,7 @@ async function tuyaDevices(env, ctx, cors) {
   try {
     const [H, bat, rel, St] = await Promise.all([getHome(env, false, PAGE_TTL), getBat(env).catch(() => null), getRel(env).catch(() => null), getJ(env, 'H').catch(() => null)]);
     const now = Date.now(), loc = relFresh(rel, now);
-    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now, bat).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null, eco: !!(St && St.eco), typ: typDraw(St && St.runs) }, 200, cors);   // id і множники назовні не віддаються
+    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now, bat).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null, eco: !!(St && St.eco), typ: typDraw(St && St.runs), src: St && St.src || null, srcAt: St && St.srcAt || null }, 200, cors);   // id і множники назовні не віддаються
   } catch (e) {
     TUYA_TOKEN = null;
     return json({ success: false, configured: true, error: String(e.message || e).slice(0, 200) }, 200, cors);

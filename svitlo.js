@@ -336,6 +336,7 @@ function render() {
     document.documentElement.classList.remove('svone'); clearInterval(tick); homePlace();
     const now = Date.now();
     $('#app').innerHTML = window.SvitloHome ? SvitloHome.html(k, SC.segments(eventsOf(s.id), now - 864e5, now, now), now, tuya, tuyaFail) : '';
+    fitHome();
     return;
   }
   const stale = status.fetched && Date.now() - status.fetched > 30 * 60e3;
@@ -420,6 +421,18 @@ function render() {
   clearInterval(tick);
   tick = setInterval(() => { const d = $('#dur'); if (d && run) d.textContent = (run.exact ? '' : 'понад ') + dur(Date.now() - run.t); const u = $('#updAt'); if (u) u.textContent = updText(); const ld = $('#liveDur'); if (ld && recent.length) { const p = recent[0]; ld.textContent = (p.exact ? '' : '≥ ') + dur(Date.now() - p.s); } }, 30e3);
 }
+
+/* v121 (Дмитро): картка батареї на «Домі» закінчується за 12 px над панеллю вкладок — висоту підбирає схема */
+function fitHome() {
+  const f = document.querySelector('.hm-pw .flow2'), sm = document.querySelector('#batDet summary'), tb = $('#tabs');
+  if (!f || !sm || !tb) return;
+  const st = f.closest('.hm-pw').style; st.removeProperty('--flowH'); st.removeProperty('--fitG'); st.removeProperty('--fitT');
+  const h = f.offsetHeight, gap = tb.getBoundingClientRect().top - 12 - (sm.getBoundingClientRect().bottom + scrollY);
+  if (gap > 160 || gap < -60) return;
+  const nh = Math.max(168, Math.min(h + 30, h + gap)), rest = Math.max(-18, gap - (nh - h));   // решта — порівну над схемою і під нею
+  st.setProperty('--flowH', nh + 'px'); st.setProperty('--fitG', 12 + rest / 2 + 'px'); st.setProperty('--fitT', 14 + rest / 2 + 'px');
+}
+addEventListener('resize', () => { if (tab === 'home') fitHome(); });
 
 /* ---------- відключення за графіком ДТЕК як суцільні проміжки (для таймера) ---------- */
 function dtekIntervals() {
