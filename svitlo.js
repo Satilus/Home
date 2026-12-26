@@ -492,14 +492,8 @@ function renderDtek() {
   else head = card('none', 'Світло є', 'за графіком', '', (outs.some(o => dayStart(o.s) === dayStart(now)) ? 'Сьогодні відключень більше немає' : 'Відключень не заплановано') + wait2);
   $('#place').textContent = `Черга ${d.group || '—'}${d.address ? ' · ' + d.address.replace(/^просп\.\s*/i, '') : ''}`;
   let h = head;
-  /* екстрені: погодинної таблиці немає, замість неї — справжній стан секції (v115) */
+  /* екстрені: погодинної таблиці немає; справжній стан секції — лише на «Моніторингу» (на прохання користувача, v124) */
   if (iv.emergency) {
-    const S = ((status && status.sections) || []).find(x => x.id === Number(cfg().sec)), kk = S ? kind(S.group, S.state) : 'unk', r = S && runStart(S.id);
-    if (S) h += `<h2 class="sec">Насправді зараз</h2><div class="box stc" style="--c:${G[kk].c};--ct:${G[kk].ct}">
-      <div class="st-top"><span class="dsi" style="--c:${G[kk].c}">${svg(G[kk].ic)}</span>${esc(S.name)}</div>
-      <h2>${G[kk].t}${kk === 'on' ? ' <em>від мережі</em>' : kk === 'battery' ? ' <em>на батареях</em>' : ''}</h2>
-      ${r ? `<div class="hm-pow"><b>${(r.exact ? '' : 'понад ') + dur(now - r.t)}</b><span>${kk === 'on' ? 'зі світлом' : kk === 'unk' ? 'без даних' : 'без світла'}<br>${r.exact ? 'з' : 'щонайменше з'} ${when(r.t)}</span></div>` : ''}
-    </div>`;
     if (!days.some(x => x.day.status !== 'EmergencyShutdowns')) h += `<h2 class="sec">${days.length > 1 ? 'Сьогодні й завтра' : 'Сьогодні'}</h2><div class="box">${dsLine('emerg', 'Погодинний графік з\'явиться, щойно ДТЕК скасує екстрені відключення.')}</div>`;
   }
   /* кожна доба — смуга з 48 півгодин: червоні — відключення за графіком, синя риска — зараз */
