@@ -191,12 +191,12 @@ function renderSettings() {
     <div class="opt" id="testRow" hidden><div><b>Перевірити сповіщення</b><small>Надішле тестовий пуш на цей пристрій</small></div><button class="testbtn" id="testPush">Надіслати</button></div>
     <div class="opt" id="nameRow" hidden><input id="devInp" class="devinp" type="text" maxlength="24" autocomplete="off" placeholder="Назва, напр. Дмитро" aria-label="Назва цього пристрою"><button class="testbtn" id="devSave">Зберегти</button></div>
   </div>
+  <p class="note">Напишу, коли світло зникло чи повернулось, коли батарея сідає (30 % і 20 %), бойлер гріє від інвертора, пристрій не на зв'язку або в датчику сідають батарейки.</p>
   <div id="devBox"></div>
-  <p class="note">Пуші — лише про світло в самій квартирі: світло зникло / повернулось (мережа ↔ інвертор), зовсім темно, домашня батарея сідає (30 % і 20 %), бойлер гріє від інвертора, пристрій не на зв'язку, сідають батарейки в датчиках. Стан секції в OkLand — довідка, без пушів.</p>
   <h2 class="sec">Керування квартирою</h2><div class="box">
-    <div class="opt"><div><b>Ключ керування</b><small>${ctrlKey() ? 'Збережено на цьому пристрої' : 'Той самий, що в секреті CTRL_KEY у Cloudflare. Без нього дані квартири й сповіщення недоступні'}</small></div>${ctrlKey() ? '<button class="testbtn" id="ctrlForget">Забути</button>' : ''}</div>
+    <div class="opt"><div><b>Ключ керування</b><small>${ctrlKey() ? 'Збережено на цьому пристрої' : 'Без нього не видно квартиру й не приходять сповіщення'}</small></div>${ctrlKey() ? '<button class="testbtn" id="ctrlForget">Забути</button>' : ''}</div>
     ${ctrlKey() ? '' : '<div class="opt"><input id="ctrlInp" type="password" autocomplete="off" placeholder="Ключ" aria-label="Ключ керування" style="flex:1;font:inherit;font-size:var(--f17);border:0;border-radius:10px;background:var(--fill);color:var(--ink);padding:8px 12px;min-width:0"><button class="testbtn" id="ctrlSave">Зберегти</button></div>'}
-    <div class="opt"><div><b>Економ-режим</b><small>Коли квартира переходить на інвертор — вимкнути бойлер і теплу підлогу, а з поверненням мережі — увімкнути назад лише те, що вимкнув сам</small></div><button class="sw" id="ecoSw" role="switch" aria-checked="false" aria-label="Економ-режим" disabled></button></div>
+    <div class="opt"><div><b>Економ-режим</b><small>Без світла вимикає бойлер і теплу підлогу. Коли світло повернеться, вмикає лише те, що вимкнув сам</small></div><button class="sw" id="ecoSw" role="switch" aria-checked="false" aria-label="Економ-режим" disabled></button></div>
   </div>
 `;
   h += `  <h2 class="sec">Секція</h2><div class="box">
@@ -205,7 +205,7 @@ function renderSettings() {
   <h2 class="sec">Синхронізація</h2><div class="box">
     <div class="opt"><div><b>Ключ синхронізації</b><small id="syncHint">${syncOn() ? 'Підключено — налаштування зберігаються в приватному GitHub Gist' : 'Не підключено. Токен GitHub (лише право gist) — той самий, що в «Тю і Шо глянемо»'}</small></div><button class="testbtn" id="syncOpen">${syncOn() ? 'Керувати' : 'Додати'}</button></div>
   </div>
-  <p class="note">Світло в квартирі міряє ESP32 вдома й надсилає на сервер кожні 20 с і одразу при зміні — пуш приходить за ≈ 10–30 с (зміну підтверджують два заміри). Якщо ESP32 не на зв'язку, сервер перевіряє реле Tuya раз на 3 хв — тоді пуш за ≈ 3–6 хв, а коли батарея вже розряджається — за ≈ 30 с.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
+  <p class="note">Пуш приходить за 10–30 с після зміни. Якщо домашній датчик не на зв'язку — за 3–6 хв.<br><a href="https://t.me/okland_portal_bot" target="_blank" rel="noopener">Відкрити бота OkLand</a></p>`;
   $('#app').innerHTML = h;
   paintPush(); paintEco();
   { const i = $('#devInp'); if (i) i.value = cache.get('dev') || ''; }
@@ -333,10 +333,10 @@ function render() {
     lift: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9.5 9.5 12 7l2.5 2.5M9.5 14.5 12 17l2.5-2.5"/></svg>'
   };
   const bars = [...s.inverters].sort((a, b) => role(a).n - role(b).n).map(i => {
-    const r = role(i), lvl = i.battery == null ? 'var(--unk)' : i.battery <= 20 ? 'var(--off)' : i.battery <= 50 ? 'var(--bat)' : 'var(--on)';
+    const r = role(i), lvl = i.battery == null ? 'var(--unk)' : !i.power && window.SvitloHome ? SvitloHome.batMix(i.battery) : i.battery <= 20 ? 'var(--off)' : i.battery <= 50 ? 'var(--bat)' : 'var(--on)';
     const tail = i.power ? (i.toFull && i.battery < 100 ? 'до повного ≈ ' + i.toFull : 'від мережі') : (i.toEmpty ? '≈ ' + i.toEmpty : 'від батарей');
     return `<div class="irow" style="--bc:${lvl}"><span class="ic">${r.n === 1 ? IC.bolt : IC.lift}</span>
-      <div class="bd"><b>${esc(r.t)}</b><small>${esc([tail, i.load].filter(Boolean).join(' · '))}</small></div>
+      <div class="bd"><b>${esc(r.t)}</b><small>${esc([tail, i.load.replace(/(\d)\.(\d)/, '$1,$2')].filter(Boolean).join(' · '))}</small></div>
       <div class="pv"><b>${i.battery != null ? i.battery + '%' : '—'}</b><i style="--w:${Math.max(2, i.battery || 0)}%"></i></div></div>`;
   }).join('');
 
@@ -507,7 +507,7 @@ function renderDtek() {
     if (iv.emergency && x.day.status === 'EmergencyShutdowns') continue;
     const d0 = dayStartOf(x.day), sl = (x.day.slots || []).filter(z => z.type === 'Definite');
     h += `<h2 class="sec">${x.label}${d0 != null ? ' · ' + new Date(d0).getDate() + '.' + pad(new Date(d0).getMonth() + 1) : ''}</h2><div class="box">`;
-    if (!sl.length && x.day.status === 'WaitingForSchedule') { h += dsLine('wait', 'ДТЕК ще не опублікував графік на цей день. Зазвичай він з\'являється ввечері.') + '</div>'; continue; }
+    if (!sl.length && x.day.status === 'WaitingForSchedule') { h += dsLine('wait', x.k === 'today' ? 'З\'явиться тут, щойно ДТЕК його опублікує.' : 'ДТЕК ще не опублікував графік. Зазвичай він з\'являється ввечері.') + '</div>'; continue; }
     if (x.day.status === 'EmergencyShutdowns') { h += dsLine('emerg', esc(DST.EmergencyShutdowns)) + '</div>'; continue; }
     if (!sl.length && ['NoOutages', 'ScheduleApplies'].includes(x.day.status)) { h += dsLine('none', DST.NoOutages) + '</div>'; continue; }
     if (x.day.status && x.day.status !== 'ScheduleApplies') h += `<div class="dstat">${esc(DST[x.day.status] || x.day.status)}</div>`;
@@ -604,7 +604,7 @@ function devLine(d, now = Date.now()) {
 }
 function devHtml(list, me) {
   return `<h2 class="sec">Пристрої з пушами</h2><div class="box">${list.length ? list.map(d => { const [a, b, c] = devLine(d);
-    return `<div class="opt"><div><b>${esc(d.name || 'Без назви')}${d.id === me ? ' <span class="devme">цей пристрій</span>' : ''}</b><small>${esc(a)}</small>${b ? `<small class="${c ? 'dev-' + c : ''}">${esc(b)}</small>` : ''}</div>${d.id === me ? '' : `<button class="testbtn" data-devname="${esc(d.id)}" data-name="${esc(d.name)}" aria-label="Назвати пристрій: ${esc(d.name || 'Без назви')}">Назвати</button>`}</div>`; }).join('') : '<div class="muted" style="font-size:var(--f15)">Жоден пристрій не підписаний</div>'}</div>
+    return `<div class="opt"><div><b>${esc(d.name || 'Без назви')}${d.id === me ? ' <span class="devme">цей пристрій</span>' : ''}</b><small>${esc(a)}</small>${b ? `<small class="${c ? 'dev-' + c : ''}">${esc(b)}</small>` : ''}</div>${d.id === me ? '' : `<button class="testbtn" data-devname="${esc(d.id)}" data-name="${esc(d.name)}" aria-label="Назвати пристрій: ${esc(d.name || 'Без назви')}">${d.name ? 'Змінити' : 'Назвати'}</button>`}</div>`; }).join('') : '<div class="muted" style="font-size:var(--f15)">Жоден пристрій не підписаний</div>'}</div>
   <p class="note">«Показано» — телефон отримав пуш і передав його в Центр сповіщень. Банер і звук при цьому може сховати режим «Фокус».</p>`;
 }
 async function paintDevs() {
