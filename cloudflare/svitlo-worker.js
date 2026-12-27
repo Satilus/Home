@@ -576,7 +576,7 @@ async function tuyaCmd(env, dev, code, value) {
 async function cmdLog(env, e) {
   try { const cur = (await memOp(env, null, ['cmd'])).cmd; await memOp(env, { cmd: [...(Array.isArray(cur) ? cur : []), e].slice(-15) }); } catch (_) {}
 }
-export const devBrief = d => ({ n: d.name, k: kindOf(d), on: !!d.online, sw: d.v.switch ?? d.v.switch_1 ?? null, mode: d.v.mode ?? null, set: d.v.temp_set ?? null, codes: Object.keys(d.v).slice(0, 20) });
+export const devBrief = d => ({ n: d.name, k: kindOf(d), on: !!d.online, sw: d.v.switch ?? d.v.switch_1 ?? null, mode: d.v.mode ?? null, set: d.v.temp_set ?? null, cur: d.v.temp_current ?? null, bp: d.v.battery_percentage ?? d.v.va_battery ?? null, fault: d.v.fault ?? null, fl: d.v.fault_labels ?? null, upd: d.upd ?? null, codes: Object.keys(d.v).slice(0, 20) });
 async function tuyaControl(req, env, cors) {
   const b = await req.json().catch(() => null) || {};
   if (b.check) return json({ success: true }, 200, cors);
