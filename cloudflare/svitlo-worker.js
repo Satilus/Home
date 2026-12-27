@@ -501,8 +501,12 @@ async function getHome(env, fresh, ttl = HOME_TTL) {
 async function tuyaDevices(env, ctx, cors) {
   if (!env.TUYA_ID || !env.TUYA_SECRET) return json({ success: false, configured: false }, 200, cors);
   try {
-    const [H, bat, rel, St] = await Promise.all([getHome(env, false, PAGE_TTL), getBat(env).catch(() => null), getRel(env).catch(() => null), getJ(env, 'H').catch(() => null)]);
+    const [H0, bat, rel, St, M] = await Promise.all([getHome(env, false, PAGE_TTL), getBat(env).catch(() => null), getRel(env).catch(() => null), getJ(env, 'H').catch(() => null), memOp(env, null, ['cmd']).catch(() => ({}))]);
     const now = Date.now(), loc = relFresh(rel, now);
+    /* v125: радіатори (Zigbee, на батарейках) повідомляють новий стан із затримкою до хвилини — 27.12 команда «увімкнути» пройшла (Tuya: success),
+       але знімок через 2 с ще показував «вимкнено», і перемикач повертався. Дві хвилини після команди знімок старший за 25 с береться свіжим */
+    const lastCmd = Math.max(0, ...((Array.isArray(M.cmd) ? M.cmd : []).filter(c => c.ok).map(c => c.t)));
+    const H = now - lastCmd < 120e3 && now - H0.at > 25e3 ? await getHome(env, true).catch(() => H0) : H0;
     return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now, bat).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null, eco: !!(St && St.eco), typ: typDraw(St && St.runs), src: St && St.src || null, srcAt: St && St.srcAt || null }, 200, cors);   // id і множники назовні не віддаються
   } catch (e) {
     TUYA_TOKEN = null;

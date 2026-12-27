@@ -86,6 +86,16 @@ function fromLive(j) {
 
 /* квартира з Tuya / Smart Life (Worker кешує 60 с) */
 let tuya = cache.get('tuya'), tuyaFail = false;
+/* v125: команда пройшла, а пристрій (радіатор на батарейках) повідомляє новий стан до хвилини — 2 хв показуємо надіслане значення, поки Tuya не підтвердить */
+const hold = new Map();
+function holdApply(j) {
+  const now = Date.now();
+  for (const [k, h] of hold) {
+    const d = (j.devices || []).find(x => x.name === h.name);
+    if (!d || now > h.until || (d.v && d.v[h.code] === h.value)) { hold.delete(k); continue; }
+    d.v[h.code] = h.value;
+  }
+}
 async function loadTuya() {
   try {
     /* дані квартири — лише з ключем керування (Worker без ключа відповідає locked) */
@@ -94,7 +104,7 @@ async function loadTuya() {
     const j = await r.json().catch(() => null);
     tuyaFail = !j;
     if (j && j.locked) { tuya = j; cache.set('tuya', null); }
-    else if (j && (j.success || !tuya || !tuya.success)) { tuya = j; if (j.success) cache.set('tuya', j); }
+    else if (j && (j.success || !tuya || !tuya.success)) { if (j.success) holdApply(j); tuya = j; if (j.success) cache.set('tuya', j); }
   } catch (e) { tuyaFail = true; }
   if (tab === 'home') render();
 }
@@ -653,7 +663,7 @@ document.addEventListener('click', async e => {
     const [name, code] = [cmd.dataset.name, cmd.dataset.cmd];
     const value = code === 'temp_set' ? Number(cmd.dataset.val) : cmd.getAttribute('aria-checked') !== 'true';
     cmd.disabled = true; if (code !== 'temp_set') cmd.setAttribute('aria-checked', String(value));
-    try { await ctrlPost('/tuya/cmd', { name, code, value }); window.TyuSound && TyuSound.play('click'); toast(code === 'temp_set' ? `${name}: ${String(value).replace('.', ',')}°` : `${name}: ${value ? 'увімкнено' : 'вимкнено'}`); }
+    try { await ctrlPost('/tuya/cmd', { name, code, value }); hold.set(name + '|' + code, { name, code, value, until: Date.now() + 120e3 }); [30e3, 60e3, 100e3].forEach(ms => setTimeout(() => { if (tab === 'home') loadTuya(); }, ms)); window.TyuSound && TyuSound.play('click'); toast(code === 'temp_set' ? `${name}: ${String(value).replace('.', ',')}°` : `${name}: ${value ? 'увімкнено' : 'вимкнено'}`); }
     catch (err) { if (code !== 'temp_set') cmd.setAttribute('aria-checked', String(!value)); toast(err.message || 'Не вдалося'); }
     cmd.disabled = false; setTimeout(loadTuya, 1500); return;
   }
