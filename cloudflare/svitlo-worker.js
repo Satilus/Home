@@ -444,7 +444,7 @@ export function tuyaShape(d, sc) {
    тож знімки Tuya, батареї й реле ESP32 не доходили від одного запиту до іншого (Cron і /home/diag не бачили реле, Tuya викликалась зайвий раз).
    Тепер вони — в одному Durable Object «Mem» (SQLite, безплатний план: 100 тис. запитів і 100 тис. записів на добу; у нас ≈ 15–20 тис.).
    Один запит memOp і записує (set), і читає (get). Без прив'язки MEM (тести) — лише пам'ять ізолята, як раніше. */
-const MEM_KEYS = new Set(['home', 'bat', 'rel', 'relSrc', 'relKick', 'H', 'st', 'pl']);
+const MEM_KEYS = new Set(['home', 'bat', 'rel', 'relSrc', 'relKick', 'H', 'st', 'pl', 'cmd']);
 export class Mem {
   constructor(state) { this.state = state; this.m = new Map(); }
   async fetch(req) {
@@ -572,9 +572,19 @@ async function tuyaCmd(env, dev, code, value) {
   await tuyaReq(env, '/v1.0/devices/' + encodeURIComponent(dev.id) + '/commands', tok, 'POST', JSON.stringify({ commands: [{ code, value: v }] }));
   HOME = null; await memOp(env, { home: null }).catch(() => {});
 }
+/* v125: журнал команд керування (останні 15) — у /home/diag, щоб бачити, чи дійшла команда і що відповіла Tuya */
+async function cmdLog(env, e) {
+  try { const cur = (await memOp(env, null, ['cmd'])).cmd; await memOp(env, { cmd: [...(Array.isArray(cur) ? cur : []), e].slice(-15) }); } catch (_) {}
+}
+export const devBrief = d => ({ n: d.name, k: kindOf(d), on: !!d.online, sw: d.v.switch ?? d.v.switch_1 ?? null, mode: d.v.mode ?? null, set: d.v.temp_set ?? null, codes: Object.keys(d.v).slice(0, 20) });
 async function tuyaControl(req, env, cors) {
   const b = await req.json().catch(() => null) || {};
   if (b.check) return json({ success: true }, 200, cors);
+  const r = await tuyaControl0(b, env, cors);
+  if (b.name) { let j = {}; try { j = await r.clone().json(); } catch (_) {} await cmdLog(env, { t: Date.now(), n: String(b.name).slice(0, 40), c: String(b.code || '').slice(0, 20), v: b.value, ok: !!j.success, e: j.error || null }); }
+  return r;
+}
+async function tuyaControl0(b, env, cors) {
   try {
     const H = await getHome(env), dev = H.devs.find(d => d.name === b.name), k = dev && kindOf(dev);
     if (!dev || !CMD[k] || !CMD[k].includes(b.code)) return json({ success: false, error: 'цим не можна керувати' }, 400, cors);
@@ -843,13 +853,13 @@ async function cityPush(env, city, now) {
    батарея (знімок + крива заряду за добу), реле ESP32, кількість підписок і відключення з прогнозом часу роботи від батареї. */
 async function homeDiag(env, cors) {
   if (!env.SV) return json({ success: false, error: 'немає KV' }, 500, cors);
-  const [st, H, devs, bat, rel, F] = await Promise.all([getJ(env, 'st'), getJ(env, 'H'), pushDevices(env, 5), getBat(env).catch(() => null), getRel(env).catch(() => null), getFriends(env)]);
+  const [st, H, devs, bat, rel, F, M] = await Promise.all([getJ(env, 'st'), getJ(env, 'H'), pushDevices(env, 5), getBat(env).catch(() => null), getRel(env).catch(() => null), getFriends(env), memOp(env, null, ['home', 'cmd']).catch(() => ({}))]);
   const s = st || {}, h = H || {};
   return json({ success: true, now: Date.now(),
     okland: { checked: s.checked || null, err: s.err || null, log: (s.log || []).slice(-10) },
     home: { src: h.src || null, srcAt: h.srcAt || null, pend: h.pend || null, err: h.err || null, eco: !!h.eco, ecoOff: h.ecoOff || [], off: h.off || {}, batLow: h.batLow || [], ev: h.ev || [], run: h.run || null, runs: h.runs || [] },
     bat: bat ? { at: bat.at, soc: bat.soc, v: bat.v, a: bat.a, w: bat.w, rem: bat.rem, full: bat.full, warn: bat.warn, soc24: bat.soc24 || [] } : null,
-    relay: rel || null, subs: devs.length, devs, city: { s: h.city || null, at: h.cityAt || null, subs: F.subs.length, log: F.log || [] } }, 200, cors);
+    relay: rel || null, subs: devs.length, devs, tuya: M.home && M.home.devs ? { at: M.home.at, devs: M.home.devs.map(devBrief) } : null, cmd: M.cmd || [], city: { s: h.city || null, at: h.cityAt || null, subs: F.subs.length, log: F.log || [] } }, 200, cors);
 }
 
 /* ---------- точність прогнозу «вистачить ≈ …» (з v104): на початку роботи від інвертора запам'ятовуємо заряд і прогноз тією ж формулою, що й картка
