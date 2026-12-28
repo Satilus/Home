@@ -964,7 +964,9 @@ export function batDraw(load, batW) { return load > 20 ? load / INV_EFF + INV_ID
 export function batLowMsg(bat, H = {}, load = 0) {
   const sent = H.batLow || [], out = { sent: [...sent], msg: null };
   const discharging = typeof bat.a === 'number' && bat.a < -1, off = H.src === 'inv' || discharging;
-  for (const lv of LOW_LEVELS) if (out.sent.includes(lv) && (bat.soc > lv + 5 || (!off && H.src === 'grid'))) out.sent = out.sent.filter(x => x !== lv);
+  /* v126: поріг знімається, лише коли заряд піднявся на 5 % або батарея справді заряджається від мережі (> 1 А). 28.12 АВР не повернувся на мережу:
+     струм коливався біля −1 А, поріг знімався й ставився знову — по 2 пуші «майже сіла» і «сідає», останній уже під час заряду */
+  for (const lv of LOW_LEVELS) if (out.sent.includes(lv) && (bat.soc > lv + 5 || (H.src === 'grid' && typeof bat.a === 'number' && bat.a > 1))) out.sent = out.sent.filter(x => x !== lv);
   if (!off || bat.soc == null) return out;
   const hit = LOW_LEVELS.filter(lv => bat.soc <= lv && !out.sent.includes(lv));
   if (!hit.length) return out;

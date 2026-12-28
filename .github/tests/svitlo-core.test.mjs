@@ -654,4 +654,14 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.deepEqual(JSON.parse(kv.home).ecoOff, []);
   n++; console.log('✓ v120: Topic пуша коректний; економ-режим повертає бойлер, коли той вийде на зв\'язок');
 }
+{ /* v126: пуш «батарея сідає» не повторюється, коли струм коливається біля −1 А при мережі (АВР завис) */
+  const { batLowMsg } = await import('../../cloudflare/svitlo-worker.js');
+  const b = (soc, a) => ({ soc, a, v: 25, w: Math.round(25 * a), rem: soc });
+  let H = { src: 'grid', batLow: [] }, r = batLowMsg(b(19, -40), H, 2000);
+  assert.ok(r.msg && /майже сіла/.test(r.msg.title)); H.batLow = r.sent;
+  r = batLowMsg(b(19, -0.5), H); H.batLow = r.sent; assert.ok(!r.msg && H.batLow.includes(20), 'струм біля нуля — поріг не знімається');
+  r = batLowMsg(b(19, -30), H); assert.equal(r.msg, null, 'знову розряд — без повторного пуша');
+  r = batLowMsg(b(22, 20), H); H.batLow = r.sent; assert.deepEqual(H.batLow, [], 'справжній заряд від мережі — поріг знято');
+  n++; console.log('✓ v126: пуш «батарея сідає» без повторів при коливанні струму');
+}
 console.log(`\nУсі ${n} перевірок пройдено.`);
