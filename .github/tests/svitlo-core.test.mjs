@@ -664,4 +664,29 @@ test('«Дім»: підлога й батарея однієї кімнати �
   r = batLowMsg(b(22, 20), H); H.batLow = r.sent; assert.deepEqual(H.batLow, [], 'справжній заряд від мережі — поріг знято');
   n++; console.log('✓ v126: пуш «батарея сідає» без повторів при коливанні струму');
 }
+{ /* v127: мережа є, а квартира далі на батареї (АВР завис 28.12) — економ-режим не повертає, через 2 хв пуш */
+  const { homeTick } = await import('../../cloudflare/svitlo-worker.js');
+  const kv = {}; const env = { SV: { get: async (k) => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
+  const dev = (name, v, extra = {}) => ({ name, cat: 'cz', online: true, v, u: { cur_voltage: 'V', cur_power: 'W' }, ...extra });
+  const apt = () => dev('Квартира', { switch_1: true, cur_voltage: 220, cur_power: 2000 });
+  const net = on => dev('Мережа', { switch_1: true, cur_voltage: on ? 223 : 0 });
+  const boil = on => dev('Бойлер', { switch_1: on, cur_power: 0 });
+  const sent = []; const cmd = async (e, d, code, val) => { sent.push([d.name, code, val]); };
+  const T0 = Date.parse('2026-12-28T00:00:00+02:00'), bat = (t, a) => ({ at: t, a, w: Math.round(25 * a), soc: 50, v: 25 });
+  kv.home = JSON.stringify({ eco: true });
+  await homeTick(env, T0, [apt(), net(true), boil(true)], cmd, bat(T0, 2));
+  await homeTick(env, T0 + 3 * M, [apt(), net(false), boil(true)], cmd, bat(T0 + 3 * M, -80));
+  assert.deepEqual(sent, [['Бойлер', 'switch_1', false]]); sent.length = 0;
+  let r; for (const m of [30, 33]) r = await homeTick(env, T0 + m * M, [apt(), net(true), boil(false)], cmd, bat(T0 + m * M, -80));
+  assert.equal(r.src, 'grid'); assert.deepEqual(sent, [], 'батарея ще віддає — бойлер не вмикаємо');
+  assert.ok(!r.msgs.some(m => m.tag === 'home-stuck'), 'ще менше 2 хв — без пуша');
+  r = await homeTick(env, T0 + 36 * M, [apt(), net(true), boil(false)], cmd, bat(T0 + 36 * M, -80));
+  assert.ok(r.msgs.some(m => m.tag === 'home-stuck' && /квартира на батареї/.test(m.title)), 'пуш «мережа є, а квартира на батареї»');
+  r = await homeTick(env, T0 + 39 * M, [apt(), net(true), boil(false)], cmd, bat(T0 + 39 * M, -80));
+  assert.ok(!r.msgs.some(m => m.tag === 'home-stuck'), 'пуш один раз'); assert.deepEqual(sent, []);
+  r = await homeTick(env, T0 + 42 * M, [apt(), net(true), boil(false)], cmd, bat(T0 + 42 * M, 10));
+  assert.deepEqual(sent, [['Бойлер', 'switch_1', true]], 'АВР перемкнувся — бойлер повернули');
+  assert.ok(r.msgs.some(m => m.tag === 'home-stuck' && /вже на мережі/.test(m.title)), 'пуш, що квартира вже на мережі');
+  n++; console.log('✓ v127: мережа є, а квартира на батареї — пуш і економ-режим чекає');
+}
 console.log(`\nУсі ${n} перевірок пройдено.`);

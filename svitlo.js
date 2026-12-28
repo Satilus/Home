@@ -201,7 +201,7 @@ function renderSettings() {
     <div class="opt" id="testRow" hidden><div><b>Перевірити сповіщення</b><small>Надішле тестовий пуш на цей пристрій</small></div><button class="testbtn" id="testPush">Надіслати</button></div>
     <div class="opt" id="nameRow" hidden><input id="devInp" class="devinp" type="text" maxlength="24" autocomplete="off" placeholder="Назва, напр. Дмитро" aria-label="Назва цього пристрою"><button class="testbtn" id="devSave">Зберегти</button></div>
   </div>
-  <p class="note">Напишу, коли світло зникло чи повернулось, коли батарея сідає (30 % і 20 %), бойлер гріє від інвертора, пристрій не на зв'язку або в датчику сідають батарейки.</p>
+  <p class="note">Напишу, коли світло зникло чи повернулось, коли батарея сідає (30 % і 20 %), мережа є, а квартира досі на батареї, бойлер гріє від інвертора, пристрій не на зв'язку або в датчику сідають батарейки.</p>
   <div id="devBox"></div>
   <h2 class="sec">Керування квартирою</h2><div class="box">
     <div class="opt"><div><b>Ключ керування</b><small>${ctrlKey() ? 'Збережено на цьому пристрої' : 'Без нього не видно квартиру й не приходять сповіщення'}</small></div>${ctrlKey() ? '<button class="testbtn" id="ctrlForget">Забути</button>' : ''}</div>

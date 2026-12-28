@@ -53,7 +53,7 @@ export default {
       if (PRIV) { const no = await auth(req, env); if (no) return json({ success: false, configured: !!(env.TUYA_ID && env.TUYA_SECRET), locked: true, error: no.error }, no.status, cors); }
       if (req.method === 'POST' && path === '/subscribe') return await subscribe(req, env, cors);
       if (req.method === 'GET' && path === '/pushlog' && env.SV) { const st = (await getJ(env, 'st')) || {}; const Hh = (await getJ(env, 'H')) || {}; return json({ checked: st.checked || null, err: st.err || null, tuyaErr: Hh.err || null, log: (st.log || []).map(x => ({ ...x, lagMin: x.since ? Math.round((x.t - x.since) / 6e4) : null })) }, 200, cors); }
-      if (req.method === 'GET' && path === '/home/diag') { const no = await auth(req, env, 'DIAG_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); return await homeDiag(env, cors); }
+      if (req.method === 'GET' && path === '/home/diag') { const no = await auth(req, env, 'DIAG_KEY'); if (no) return json({ success: false, locked: true, error: no.error }, no.status, cors); const u = new URL(req.url); return u.searchParams.get('logs') ? await devLogs(env, u, cors) : await homeDiag(env, cors); }
       if (req.method === 'GET' && path === '/subs') { const devices = await pushDevices(env); return json({ count: devices.length, devices }, 200, cors); }
       if (req.method === 'POST' && path === '/subs/name') return await nameDevice(req, env, cors);
       if (req.method === 'POST' && path === '/push/ack') return await pushAck(req, env, cors);
@@ -671,6 +671,9 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
   /* світло від міста для друзів (v114): перший раз — з уже відомого джерела, без пуша */
   if (!H.city && (H.src === 'grid' || H.src === 'inv')) { H.city = H.src === 'grid' ? 'on' : 'off'; H.cityAt = (H.city === 'off' && H.lostAt) || H.srcAt || now; }
   const raw = steadySrc(homeSrc(devs), H);
+  /* v126: реле «Мережа» бачить напругу, а батарея далі віддає > 5 А — квартира фактично ще на інверторі (28.12 АВР завис на ≈ 40 хв).
+     Тоді економ-режим нічого не повертає, а через 2 хв — пуш, що АВР не перемкнувся */
+  const stuck = !!(bat && now - bat.at < 3 * 6e4 && typeof bat.a === 'number' && bat.a < -5);
   let apt = devs.find(d => kindOf(d) === 'apt'), boil = devs.find(d => kindOf(d) === 'boiler');
   /* зміна джерела — лише після двох однакових замірів поспіль (≈ 3 хв): одне хибне значення не вимкне бойлер і не дасть пуша.
      Якщо ж свіжі дані домашньої батареї (ESP32) кажуть те саме — розряд, коли реле показують інвертор, чи заряд/спокій, коли мережу, — досить одного заміру */
@@ -699,7 +702,9 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
         if ((k === 'boiler' && d.v.switch_1) || (k === 'floor' && d.v.switch)) { try { await cmd(env, d, k === 'boiler' ? 'switch_1' : 'switch', false); offd.push(d.name); } catch (e) {} } }
       H.ecoOff = [...new Set([...H.ecoOff, ...offd])];   // v112: інвертор→темно→інвертор не губить те, що вимкнули на початку
     }
-    if (src === 'grid' && H.ecoOff.length) {
+    if (src !== 'grid') delete H.gridOkAt;
+    if (src === 'grid' && H.ecoOff.length && stuck) H.ecoTry = at;
+    if (src === 'grid' && H.ecoOff.length && !stuck) {
       back = await ecoRestore(env, H, devs, cmd);
       if (H.ecoOff.length) H.ecoTry = at;   // що не ввімкнулось (ще не на зв'язку) — пробуємо на наступних перевірках
     }
@@ -730,13 +735,22 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
     runLog(H, was, src, at, bat, apt, offW);
   }
   /* v120: економ-режим не зміг увімкнути все одразу після відключення — пробуємо з кожною перевіркою до години, із пушем про повернене */
-  if (!go && H.src === 'grid' && H.ecoOff.length) {
+  if (H.src === 'grid' && !stuck && !H.gridOkAt) H.gridOkAt = now;
+  if (H.src === 'grid' && stuck && !H.stuck) H.stuck = { t: now };
+  else if (H.stuck && (!stuck || H.src !== 'grid')) {
+    if (H.stuck.sent && H.src === 'grid') msgs.push({ title: '🟢 Тю, квартира вже на мережі', body: 'АВР перемкнувся, батарея більше не віддає.', tag: 'home-stuck' });
+    delete H.stuck;
+  } else if (H.stuck && !H.stuck.sent && now - H.stuck.t >= 2 * 6e4) {
+    msgs.push({ title: '⚠️ Тю, мережа є, а квартира на батареї', body: `Реле «Мережа» бачить напругу, а квартира вже ${fmtDur(now - H.stuck.t)} бере ${W(-bat.w)} з батареї (${bat.soc} %). Схоже, АВР не перемкнувся — глянь щиток.`, tag: 'home-stuck' });
+    H.stuck.sent = true;
+  }
+  if (!go && H.src === 'grid' && H.ecoOff.length && !stuck) {
     const back = await ecoRestore(env, H, devs, cmd);
     if (back.length) {
       const bb = boil && back.includes(boil.name), o = back.filter(n => !boil || n !== boil.name);
       msgs.push({ title: bb ? '♨️ Тю, бойлер знову працює' : '🌿 Тю, усе повернув', body: [bb ? 'Економ-режим увімкнув його, щойно бойлер вийшов на зв\'язок.' : '', o.length ? '🌿 ' + o.join(', ') + (o.length > 1 ? ' знову працюють' : ' знову працює') : ''].filter(Boolean).join('\n'), tag: 'home-eco' });
     }
-    if (H.ecoOff.length && now - (H.srcAt || now) > 60 * 6e4) { H.ecoLost = H.ecoOff; H.ecoOff = []; }   // за годину так і не з'явились — перестаємо пробувати
+    if (H.ecoOff.length && now - (H.gridOkAt || H.srcAt || now) > 60 * 6e4) { H.ecoLost = H.ecoOff; H.ecoOff = []; }   // за годину так і не з'явились — перестаємо пробувати
   }
   /* бойлер почав гріти від інвертора пізніше (без економ-режиму) — нагадати один раз */
   const src = H.src || raw;
@@ -855,6 +869,20 @@ async function cityPush(env, city, now) {
 /* ---------- щоденний «диригент» (з v104): GET /home/diag з окремим ключем лише для читання DIAG_KEY (нічим не керує).
    Одним запитом — усе, що треба для перевірки: свіжість OkLand, збій Tuya, джерело квартири й журнал змін із кодами пушів,
    батарея (знімок + крива заряду за добу), реле ESP32, кількість підписок і відключення з прогнозом часу роботи від батареї. */
+/* v126: журнал звітів пристрою з хмари Tuya (лише читання, з DIAG_KEY): /home/diag?logs=<назва>&from=<мс>&to=<мс> — щоб розібрати, що робило реле
+   (28.12 після повернення мережі АВР лишився на інверторі; чи був замкнений контакт «Мережа»). Один-два виклики Tuya на запит */
+async function devLogs(env, url, cors) {
+  try {
+    const H = await getHome(env, false, PAGE_TTL), name = url.searchParams.get('logs'), dev = H.devs.find(d => d.name === name);
+    if (!dev) return json({ success: false, error: 'немає пристрою' }, 404, cors);
+    const to = Number(url.searchParams.get('to')) || Date.now(), from = Number(url.searchParams.get('from')) || to - 3 * 36e5;
+    const codes = (url.searchParams.get('codes') || 'switch_1,cur_power,cur_voltage,cur_current,relay_status,fault').replace(/[^\w,]/g, '');
+    const tok = await tuyaToken(env);
+    const r = await tuyaReq(env, `/v2.0/cloud/thing/${encodeURIComponent(dev.id)}/report-logs?codes=${codes}&start_time=${from}&end_time=${to}&size=100`, tok);
+    const logs = ((r && (r.logs || r.list)) || []).map(x => ({ t: x.event_time || x.time, c: x.code, v: x.value }));
+    return json({ success: true, name, from, to, logs }, 200, cors);
+  } catch (e) { TUYA_TOKEN = null; return json({ success: false, error: String(e.message || e).slice(0, 200) }, 502, cors); }
+}
 async function homeDiag(env, cors) {
   if (!env.SV) return json({ success: false, error: 'немає KV' }, 500, cors);
   const [st, H, devs, bat, rel, F, M] = await Promise.all([getJ(env, 'st'), getJ(env, 'H'), pushDevices(env, 5), getBat(env).catch(() => null), getRel(env).catch(() => null), getFriends(env), memOp(env, null, ['home', 'cmd']).catch(() => ({}))]);
