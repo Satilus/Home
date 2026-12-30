@@ -689,4 +689,22 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.ok(r.msgs.some(m => m.tag === 'home-stuck' && /вже на мережі/.test(m.title)), 'пуш, що квартира вже на мережі');
   n++; console.log('✓ v127: мережа є, а квартира на батареї — пуш і економ-режим чекає');
 }
+{ /* v128: пуш «мережа є, а квартира на батареї» — за часом замірів батареї, а не перевірок (30.12 прийшов уже після перемикання) */
+  const { homeTick } = await import('../../cloudflare/svitlo-worker.js');
+  const kv = {}; const env = { SV: { get: async (k) => kv[k] ? JSON.parse(kv[k]) : null, put: async (k, v) => { kv[k] = v; } } };
+  const dev = (name, v) => ({ name, cat: 'cz', online: true, v, u: { cur_voltage: 'V', cur_power: 'W' } });
+  const devs = () => [dev('Квартира', { switch_1: true, cur_voltage: 220, cur_power: 300 }), dev('Мережа', { switch_1: true, cur_voltage: 223 })];
+  const T0 = Date.parse('2026-12-30T01:00:00+02:00'), bat = (t, a) => ({ at: t, a, w: Math.round(25 * a), soc: 90, v: 25 }), cmd = async () => {};
+  kv.home = JSON.stringify({ src: 'grid', srcAt: T0 - 36e5 });
+  const b1 = bat(T0 + 15 * M, -12);
+  let r = await homeTick(env, T0 + 15.2 * M, devs(), cmd, b1);
+  for (const m of [16.5, 17.5]) { r = await homeTick(env, T0 + m * M, devs(), cmd, b1); assert.ok(!r.msgs.some(x => x.tag === 'home-stuck'), 'той самий старий замір — без пуша, хоч минуло понад 2 хв перевірок'); }
+  r = await homeTick(env, T0 + 18 * M, devs(), cmd, bat(T0 + 16.5 * M, -12));
+  assert.ok(!r.msgs.some(x => x.tag === 'home-stuck'), 'новий замір лише через 1,5 хв — ще рано');
+  r = await homeTick(env, T0 + 18.2 * M, devs(), cmd, bat(T0 + 17.1 * M, -12));
+  assert.ok(r.msgs.some(x => x.tag === 'home-stuck' && /квартира на батареї/.test(x.title)), 'новий замір через 2 хв досі з розрядом — пуш');
+  r = await homeTick(env, T0 + 25 * M, devs(), cmd, bat(T0 + 17.1 * M, -12));
+  assert.ok(!r.msgs.some(x => x.tag === 'home-stuck'), 'дані батареї застаріли — «вже на мережі» не кажемо навмання');
+  n++; console.log('✓ v128: пуш «мережа є, а квартира на батареї» — за часом замірів батареї');
+}
 console.log(`\nУсі ${n} перевірок пройдено.`);

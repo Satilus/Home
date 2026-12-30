@@ -736,12 +736,16 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
   }
   /* v120: економ-режим не зміг увімкнути все одразу після відключення — пробуємо з кожною перевіркою до години, із пушем про повернене */
   if (H.src === 'grid' && !stuck && !H.gridOkAt) H.gridOkAt = now;
-  if (H.src === 'grid' && stuck && !H.stuck) H.stuck = { t: now };
+  /* v128: тривалість — за часом самих замірів батареї (bat.at), а не за годинником перевірки. 30.12 пуш прийшов о 01:18:41, через хвилину після того,
+     як квартира вже перейшла на мережу (01:17:20): сервер дивився на старий замір розряду. Тепер пуш — лише якщо новіший замір, щонайменше через 2 хв
+     після першого, досі показує розряд; «вже на мережі» — лише за свіжим заміром без розряду; без свіжих даних батареї — нічого не кажемо */
+  const batOk = !!(bat && now - bat.at < 3 * 6e4 && typeof bat.a === 'number');
+  if (H.src === 'grid' && stuck && !H.stuck) H.stuck = { t: bat.at };
   else if (H.stuck && (!stuck || H.src !== 'grid')) {
-    if (H.stuck.sent && H.src === 'grid') msgs.push({ title: '🟢 Тю, квартира вже на мережі', body: 'АВР перемкнувся, батарея більше не віддає.', tag: 'home-stuck' });
+    if (H.stuck.sent && H.src === 'grid' && batOk) msgs.push({ title: '🟢 Тю, квартира вже на мережі', body: 'АВР перемкнувся, батарея більше не віддає.', tag: 'home-stuck' });
     delete H.stuck;
-  } else if (H.stuck && !H.stuck.sent && now - H.stuck.t >= 2 * 6e4) {
-    msgs.push({ title: '⚠️ Тю, мережа є, а квартира на батареї', body: `Реле «Мережа» бачить напругу, а квартира вже ${fmtDur(now - H.stuck.t)} бере ${W(-bat.w)} з батареї (${bat.soc} %). Схоже, АВР не перемкнувся — глянь щиток.`, tag: 'home-stuck' });
+  } else if (H.stuck && !H.stuck.sent && bat.at - H.stuck.t >= 2 * 6e4) {
+    msgs.push({ title: '⚠️ Тю, мережа є, а квартира на батареї', body: `Реле «Мережа» бачить напругу, а квартира вже ${fmtDur(bat.at - H.stuck.t)} бере ${W(-bat.w)} з батареї (${bat.soc} %). Схоже, АВР не перемкнувся — глянь щиток.`, tag: 'home-stuck' });
     H.stuck.sent = true;
   }
   if (!go && H.src === 'grid' && H.ecoOff.length && !stuck) {
