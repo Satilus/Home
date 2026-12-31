@@ -505,9 +505,9 @@ async function tuyaDevices(env, ctx, cors) {
     const now = Date.now(), loc = relFresh(rel, now);
     /* v125: радіатори (Zigbee, на батарейках) повідомляють новий стан із затримкою до хвилини — 27.12 команда «увімкнути» пройшла (Tuya: success),
        але знімок через 2 с ще показував «вимкнено», і перемикач повертався. Дві хвилини після команди знімок старший за 25 с береться свіжим */
-    const lastCmd = Math.max(0, ...((Array.isArray(M.cmd) ? M.cmd : []).filter(c => c.ok).map(c => c.t)));
+    const lastCmd = lastCmdAt(M.cmd);
     const H = now - lastCmd < 120e3 && now - H0.at > 25e3 ? await getHome(env, true).catch(() => H0) : H0;
-    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now, bat).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null, eco: !!(St && St.eco), typ: typDraw(St && St.runs), src: St && St.src || null, srcAt: St && St.srcAt || null }, 200, cors);   // id і множники назовні не віддаються
+    return json({ success: true, configured: true, at: H.at, ctrl: !!env.CTRL_KEY, devices: applyRelay(H.devs, rel, now, bat).map(({ id, sc, ...d }) => d), battery: bat ? (({ kvAt, ...x }) => x)(bat) : null, relayAt: loc ? rel.at : null, cmdAt: lastCmd || null, eco: !!(St && St.eco), typ: typDraw(St && St.runs), src: St && St.src || null, srcAt: St && St.srcAt || null }, 200, cors);   // id і множники назовні не віддаються
   } catch (e) {
     TUYA_TOKEN = null;
     return json({ success: false, configured: true, error: String(e.message || e).slice(0, 200) }, 200, cors);
@@ -646,6 +646,8 @@ async function ecoRestore(env, H, devs, cmd) {
   H.ecoOff = left;
   return back;
 }
+export const lastCmdAt = cmd => Math.max(0, ...((Array.isArray(cmd) ? cmd : []).filter(c => c && c.ok).map(c => c.t || 0)));
+export function cmdRecheck(cmd, snapAt, now) { const t = lastCmdAt(cmd); return !!(t && now - t < 15 * 6e4 && (snapAt || 0) - t < 90e3 && now - (snapAt || 0) > 60e3); }
 export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, batIn, relIn) {
   const rel = relIn !== undefined ? relIn : devsIn ? null : await getRel(env).catch(() => null), loc = relFresh(rel, now);
   if (!devsIn && !loc && (!env.TUYA_ID || !env.TUYA_SECRET)) return null;
@@ -654,7 +656,10 @@ export async function homeTick(env, now = Date.now(), devsIn, cmd = tuyaCmd, bat
   let base = devsIn, baseAt = now;
   /* v120: поки економ-режим має що повернути після відключення (H.ecoOff при мережі) — завжди свіжий запит до Tuya,
      а не знімок до 15 хв: інакше 25.12 сервер бачив пристрої «не на зв'язку» зі знімка часів відключення й не вмикав бойлер */
-  const needFresh = !loc || (H.src === 'grid' && (H.ecoOff || []).length > 0);
+  let needFresh = !loc || (H.src === 'grid' && (H.ecoOff || []).length > 0);
+  /* v128: свіжі дані взято в першу хвилину після команди (31.12 бойлер увімкнули о 13:07:09, знімок 13:07:10 — ще 0 Вт, гріти почав о 13:08:05,
+     а наступний знімок був би за 15 хв) — на наступній перевірці один раз беремо ще раз */
+  if (!needFresh && !devsIn && env.MEM) { const M = await memOp(env, null, ['cmd', 'home']).catch(() => ({})); needFresh = cmdRecheck(M.cmd, M.home && M.home.at, now); }
   if (!base) {
     try { const hs = env.TUYA_ID && env.TUYA_SECRET ? await getHome(env, needFresh, LOCAL_TTL) : null; base = hs ? hs.devs : []; baseAt = hs && hs.at || now; if (H.err) delete H.err; }
     catch (e) {

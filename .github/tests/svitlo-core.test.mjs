@@ -707,4 +707,21 @@ test('«Дім»: підлога й батарея однієї кімнати �
   assert.ok(!r.msgs.some(x => x.tag === 'home-stuck'), 'дані батареї застаріли — «вже на мережі» не кажемо навмання');
   n++; console.log('✓ v128: пуш «мережа є, а квартира на батареї» — за часом замірів батареї');
 }
+{ /* v128: бойлер одразу після ввімкнення — сервер ще раз бере дані, застосунок не пише «не гріє» за знімком першої хвилини */
+  const { cmdRecheck } = await import('../../cloudflare/svitlo-worker.js');
+  const t = Date.parse('2026-12-31T13:07:09+02:00'), c = [{ t, n: 'Бойлер', c: 'switch_1', v: true, ok: true }];
+  assert.equal(cmdRecheck(c, t + 1000, t + 3 * M), true, 'знімок через 1 с після команди — на наступній перевірці беремо ще раз');
+  assert.equal(cmdRecheck(c, t + 3 * M, t + 6 * M), false, 'вже взяли пізніший — більше не треба');
+  assert.equal(cmdRecheck(c, t + 1000, t + 30e3), false, 'щойно взяли — не частіше');
+  assert.equal(cmdRecheck(c, t + 1000, t + 20 * M), false, 'команда давня — не чіпаємо');
+  assert.equal(cmdRecheck([{ ...c[0], ok: false }], t + 1000, t + 3 * M), false, 'невдала команда — не рахується');
+  globalThis.window = globalThis.window || {}; require('../../svitlo-home.js');
+  const boil = { name: 'Бойлер', cat: 'cz', online: true, v: { switch_1: true, cur_power: 0 }, u: { cur_power: 'W' } };
+  const apt = { name: 'Квартира', cat: 'cz', online: true, v: { cur_voltage: 230, cur_power: 400, switch_1: true }, u: { cur_voltage: 'V' } };
+  const h1 = window.SvitloHome.html('on', [], t + 2 * M, { success: true, at: t + 1000, cmdAt: t, devices: [apt, boil] });
+  assert.ok(h1.includes('>увімкнено<') && !h1.includes('не гріє'), 'знімок першої хвилини — просто «увімкнено»');
+  const h2 = window.SvitloHome.html('on', [], t + 5 * M, { success: true, at: t + 4 * M, cmdAt: t, devices: [apt, boil] });
+  assert.ok(h2.includes('увімкнено · не гріє'), 'пізніший знімок без нагріву — «не гріє»');
+  n++; console.log('✓ v128: бойлер одразу після ввімкнення не «не гріє»');
+}
 console.log(`\nУсі ${n} перевірок пройдено.`);

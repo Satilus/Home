@@ -248,7 +248,7 @@
     /* бойлер */
     if (boil) {
       const p = watts(boil), onb = boil.v.switch_1 === true || boil.v.switch === true;
-      const st = !boil.online ? 'немає зв\'язку' : !onb ? 'вимкнено' : p != null && p > 5 ? 'гріє · ' + W(p) : 'увімкнено · не гріє';
+      const st = !boil.online ? 'немає зв\'язку' : !onb ? 'вимкнено' : p != null && p > 5 ? 'гріє · ' + W(p) : T.cmdAt && T.at - T.cmdAt < 90e3 ? 'увімкнено' : 'увімкнено · не гріє';   // v128: дані з першої хвилини після команди — нагрів ще міг не початись
       out += `<h2 class="sec">Бойлер</h2><div class="ilist"><div class="irow" style="--bc:${!boil.online ? 'var(--unk)' : onb && p > 5 ? 'var(--bat)' : onb ? 'var(--on)' : 'var(--unk)'}"><span class="ic">${ICON.boiler}</span><div class="bd"><b>${esc(boil.name)}</b><small>${esc(st)}</small></div>${ctrl && boil.online ? `<button class="sw" role="switch" aria-checked="${onb}" aria-label="Бойлер" data-cmd="switch_1" data-name="${esc(boil.name)}"></button>` : `<div class="hv">${!boil.online ? '—' : onb ? 'Увімк.' : 'Вимк.'}</div>`}</div></div>`;
     }
     /* кімнати */
